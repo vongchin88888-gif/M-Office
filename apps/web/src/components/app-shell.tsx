@@ -282,6 +282,18 @@ export function AppShell({
           visible: hasPermission('hr:import:manage'),
         },
         {
+          href: '/hr/kpi',
+          label: t.nav.hrKpi,
+          icon: Activity,
+          visible: hasPermission('hr:kpi:view'),
+        },
+        {
+          href: '/leave',
+          label: t.modules.M04,
+          icon: CalendarClock,
+          visible: hasPermission('leave:request:view'),
+        },
+        {
           href: '/attendance',
           label: t.attendance.navDashboard,
           icon: Clock,
@@ -417,7 +429,9 @@ export function AppShell({
       if (path === '/hr') return t.modules.M02;
       if (path === '/hr/departments') return t.hr.navDepartments;
       if (path === '/hr/import') return t.hr.navImport;
+      if (path === '/hr/kpi') return t.nav.hrKpi;
       if (path === '/hr/employees/new') return t.hr.addEmployee;
+      if (path === '/leave') return t.modules.M04;
       if (path === '/attendance') return t.modules.M03;
       if (path === '/attendance/timesheet') return t.attendance.navTimesheet;
       if (path === '/attendance/schedules') return t.attendance.navSchedules;

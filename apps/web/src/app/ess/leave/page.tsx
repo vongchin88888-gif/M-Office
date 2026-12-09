@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Badge,
   Button,
@@ -11,163 +11,154 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  ErrorState,
   SkeletonLoader,
+  StatusBadge,
 } from '@moffice/ui';
-import { CalendarDays, ExternalLink, Info } from 'lucide-react';
+import { ArrowRight, CalendarClock, Plus } from 'lucide-react';
 import { useAppContext } from '@/components/app-context';
 import { EssWorkspaceShell } from '@/components/ess/ess-shell';
-import { ApiClientError, essApi } from '@/lib/api';
+import { LeaveRequestModal } from '@/components/leave/leave-request-modal';
+import { essApi, leaveApi } from '@/lib/api';
 
-export default function EssLeaveBalancePage() {
-  const { t, locale } = useAppContext();
+export default function EssLeavePage() {
+  const { locale, t, hasPermission } = useAppContext();
+  const queryClient = useQueryClient();
+  const [modalOpen, setModalOpen] = React.useState(false);
 
   const dashQuery = useQuery({
-    queryKey: ['ess-leave-balance'],
+    queryKey: ['ess-dashboard-leave'],
     queryFn: () => essApi.dashboard({ page: 1, pageSize: 20 }),
   });
 
-  const data = dashQuery.data?.data;
+  const typesQuery = useQuery({
+    queryKey: ['leave-types-ess'],
+    queryFn: () => leaveApi.listTypes(false),
+    enabled: modalOpen && hasPermission('leave:request:create'),
+  });
+
+  const payload = dashQuery.data?.data;
+  const leave = payload?.leaveIntegration;
+  const balances = leave?.balances ?? [];
+  const recentRequests = leave?.recentRequests ?? [];
+
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['ess-dashboard-leave'] });
+  };
 
   return (
     <EssWorkspaceShell>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              {t.ess.nav.leave}
-            </h1>
-            <p className="text-xs text-slate-500">{t.approvals.leaveDependencyBanner}</p>
+            <h1 className="text-lg font-bold">{t.ess.nav.leave}</h1>
+            <p className="text-xs text-slate-500">{t.ess.dependencies.m04Notice}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/ess/leave/requests">
-              <Button variant="primary" className="min-h-[40px]">
-                <CalendarDays className="mr-1.5 h-4 w-4" />
-                {t.ess.nav.leaveRequests}
+          <div className="flex flex-wrap items-center gap-2">
+            {hasPermission('leave:request:create') ? (
+              <Button variant="primary" size="sm" onClick={() => setModalOpen(true)}>
+                <Plus className="h-4 w-4" />
+                <span>{t.leave.actions.newRequest}</span>
               </Button>
-            </Link>
-            <Link href="/modules/m04">
-              <Button variant="outline" className="min-h-[40px]">
-                {t.modules.M04} <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+            ) : null}
+            <Link href="/ess/leave/requests">
+              <Button variant="outline" size="sm">
+                <span>{t.leave.tabs.overview}</span>
+                <ArrowRight className="ml-1 h-3.5 w-3.5" />
               </Button>
             </Link>
           </div>
         </div>
 
-        {dashQuery.isLoading ? <SkeletonLoader className="h-44 w-full" /> : null}
-        {dashQuery.error ? (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
-            {dashQuery.error instanceof ApiClientError ? dashQuery.error.message : t.app.retry}
-          </div>
-        ) : null}
-
-        {data ? (
+        {dashQuery.isLoading ? (
+          <SkeletonLoader variant="card" rows={4} />
+        ) : dashQuery.isError ? (
+          <ErrorState
+            title={t.components.states.errorTitle}
+            retryLabel={t.app.retry}
+            onRetry={() => void refresh()}
+          />
+        ) : (
           <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {balances.length === 0 ? (
+                <Card className="sm:col-span-2 lg:col-span-4">
+                  <CardContent className="p-4 text-xs text-slate-500">{t.app.noData}</CardContent>
+                </Card>
+              ) : (
+                balances.map((b) => (
+                  <Card key={b.id}>
+                    <CardContent className="p-4">
+                      <p className="text-xs font-medium text-slate-500">
+                        {locale === 'lo' ? b.leaveTypeNameLo : b.leaveTypeNameEn}
+                      </p>
+                      <p className="mt-1 font-mono text-2xl font-bold text-[#0057B8] dark:text-sky-400">
+                        {b.availableDays}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-500">
+                        <span>
+                          {t.leave.columns.entitled}: {b.entitledDays}
+                        </span>
+                        <span>
+                          {t.leave.columns.pending}: {b.pendingDays}
+                        </span>
+                        <span>
+                          {t.leave.columns.used}: {b.usedDays}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </div>
+
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
-                  <span className="flex items-center gap-2">
-                    <Info className="h-4 w-4 text-amber-600" />
-                    {t.ess.dependencies.awaitingDomainTitle}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <Badge tone="warning">{data.leaveIntegration.readiness.moduleCode}</Badge>
-                    <Badge tone="neutral">{data.leaveIntegration.readiness.statusCode}</Badge>
-                  </div>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <CalendarClock className="h-4 w-4 text-[#0057B8]" />
+                  <span>{t.leave.tabs.overview}</span>
                 </CardTitle>
+                <Badge tone="info" className="font-mono">
+                  {leave?.takenLeaveDaysInPeriod ?? 0}d
+                </Badge>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs">
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-                  {t.ess.dependencies.m04Notice}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {data.leaveIntegration.readiness.pendingOpenQuestions.map((oq) => (
-                    <Badge key={oq} tone="neutral">
-                      {oq}
-                    </Badge>
-                  ))}
-                </div>
+              <CardContent className="space-y-2">
+                {recentRequests.length === 0 ? (
+                  <EmptyState title={t.ess.dependencies.noOwnRequests} />
+                ) : (
+                  recentRequests.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          <span className="font-mono text-[#0057B8] dark:text-sky-400">
+                            {r.requestCode}
+                          </span>{' '}
+                          · {locale === 'lo' ? r.leaveTypeNameLo : r.leaveTypeNameEn}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {r.startDateLocal} → {r.endDateLocal} ({r.totalDays}d)
+                        </p>
+                      </div>
+                      <StatusBadge status={r.status} label={t.leave.statuses[r.status]} />
+                    </div>
+                  ))
+                )}
               </CardContent>
             </Card>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold">
-                    {t.ess.dashboard.leaveBalanceCard}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/50">
-                    <div className="text-xs text-slate-500">
-                      {t.modules.M03} · {data.monthlyAttendance.monthLabel}
-                    </div>
-                    <div className="mt-1 font-mono text-2xl font-bold text-[#0057B8] dark:text-[#0EA5E9]">
-                      {data.leaveIntegration.takenLeaveDaysInPeriod}
-                    </div>
-                  </div>
-                  {data.leaveIntegration.recentLeaveDays.length === 0 ? (
-                    <EmptyState title={t.ess.dependencies.noOwnRequests} className="py-4" />
-                  ) : (
-                    <div className="space-y-2">
-                      {data.leaveIntegration.recentLeaveDays.map((day) => (
-                        <div
-                          key={day.dateLocal}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
-                        >
-                          <span className="font-mono font-semibold">{day.dateLocal}</span>
-                          <span className="truncate text-slate-500">
-                            {day.notes ?? t.modules.M04}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="flex items-center justify-between text-sm font-semibold">
-                    <span>
-                      {t.ess.nav.leaveRequests} (
-                      {data.leaveIntegration.workflowLeaveRequests.length})
-                    </span>
-                    <Link
-                      href="/ess/leave/requests"
-                      className="text-xs font-medium text-[#0057B8] hover:underline dark:text-[#0EA5E9]"
-                    >
-                      {t.ess.nav.leaveRequests}
-                    </Link>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  {data.leaveIntegration.workflowLeaveRequests.length === 0 ? (
-                    <EmptyState title={t.ess.dependencies.noOwnRequests} className="py-4" />
-                  ) : (
-                    data.leaveIntegration.workflowLeaveRequests.slice(0, 5).map((wf) => (
-                      <Link
-                        key={wf.id}
-                        href={`/approvals?instanceId=${wf.id}`}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900/60"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-mono font-bold text-[#0057B8] dark:text-[#0EA5E9]">
-                            {wf.instanceCode}
-                          </div>
-                          <div className="truncate">
-                            {locale === 'lo' ? wf.titleLo : wf.titleEn}
-                          </div>
-                        </div>
-                        <Badge tone="info">{t.approvals.statuses[wf.status]}</Badge>
-                      </Link>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            </div>
           </>
-        ) : null}
+        )}
       </div>
+
+      <LeaveRequestModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        leaveTypes={typesQuery.data?.data ?? []}
+        balances={balances}
+        onSaved={() => void refresh()}
+      />
     </EssWorkspaceShell>
   );
 }

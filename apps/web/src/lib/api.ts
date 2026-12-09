@@ -100,6 +100,20 @@ import type {
   VehicleMaintenanceTypeDto,
   VehicleStatusDto,
   VehicleTypeDto,
+  LeaveAccrualModeDto,
+  LeaveBalanceDto,
+  LeaveCalendarEntryDto,
+  LeaveDashboardPayload,
+  LeavePolicyDto,
+  LeavePortionDto,
+  LeaveRequestDetailDto,
+  LeaveTypeDto,
+  KpiCycleDto,
+  KpiCycleStatusDto,
+  KpiDashboardPayload,
+  KpiEvaluationDetailDto,
+  KpiMetricCategoryDto,
+  KpiMetricTemplateDto,
 } from '@moffice/types';
 
 export function getApiBaseUrl(): string {
@@ -1861,5 +1875,319 @@ export const vehiclesApi = {
     apiRequest<ApiSuccessEnvelope<{ remindersCount: number; notificationsCreated: number }>>(
       '/vehicles/reminders/sweep',
       { method: 'POST' },
+    ),
+};
+
+export const leaveApi = {
+  dashboard: (params?: {
+    from?: string;
+    to?: string;
+    year?: number;
+    departmentId?: string;
+    leaveTypeId?: string;
+    status?: string;
+    scopeView?: 'ALL' | 'MY' | 'DEPARTMENT';
+    search?: string;
+    crossFilterKey?: string;
+    crossFilterValue?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') q.set(k, String(v));
+      });
+    }
+    const qs = q.toString();
+    return apiRequest<ApiSuccessEnvelope<LeaveDashboardPayload>>(
+      `/leave/dashboard${qs ? `?${qs}` : ''}`,
+    );
+  },
+  calendar: (params: { from: string; to: string; departmentId?: string; leaveTypeId?: string }) => {
+    const q = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.departmentId) q.set('departmentId', params.departmentId);
+    if (params.leaveTypeId) q.set('leaveTypeId', params.leaveTypeId);
+    return apiRequest<ApiSuccessEnvelope<LeaveCalendarEntryDto[]>>(
+      `/leave/calendar?${q.toString()}`,
+    );
+  },
+  listTypes: (includeInactive = false) =>
+    apiRequest<ApiSuccessEnvelope<LeaveTypeDto[]>>(
+      `/leave/types${includeInactive ? '?includeInactive=true' : ''}`,
+    ),
+  createType: (body: {
+    code: string;
+    nameLo: string;
+    nameEn: string;
+    descriptionLo?: string | null;
+    descriptionEn?: string | null;
+    isPaid?: boolean;
+    allowHalfDay?: boolean;
+    isDeductible?: boolean;
+    requiresAttachment?: boolean;
+    attachmentRequiredAfterDays?: number | null;
+    defaultAnnualQuotaDays?: number;
+    maxCarryoverDays?: number;
+    accrualMode?: LeaveAccrualModeDto;
+    minAdvanceDays?: number;
+    sortOrder?: number;
+    isPlaceholder?: boolean;
+    isActive?: boolean;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<LeaveTypeDto>>('/leave/types', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateType: (
+    id: string,
+    body: {
+      nameLo?: string;
+      nameEn?: string;
+      descriptionLo?: string | null;
+      descriptionEn?: string | null;
+      isPaid?: boolean;
+      allowHalfDay?: boolean;
+      isDeductible?: boolean;
+      requiresAttachment?: boolean;
+      attachmentRequiredAfterDays?: number | null;
+      defaultAnnualQuotaDays?: number;
+      maxCarryoverDays?: number;
+      accrualMode?: LeaveAccrualModeDto;
+      minAdvanceDays?: number;
+      sortOrder?: number;
+      isPlaceholder?: boolean;
+      isActive?: boolean;
+    },
+  ) =>
+    apiRequest<ApiSuccessEnvelope<LeaveTypeDto>>(`/leave/types/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  listPolicies: () => apiRequest<ApiSuccessEnvelope<LeavePolicyDto[]>>('/leave/policies'),
+  createPolicy: (body: {
+    code: string;
+    leaveTypeId: string;
+    departmentId?: string | null;
+    nameLo: string;
+    nameEn: string;
+    annualQuotaDays: number;
+    accrualMode?: LeaveAccrualModeDto;
+    maxCarryoverDays?: number;
+    minTenureMonths?: number;
+    requiresAttachmentAfterDays?: number | null;
+    effectiveFromYear?: number;
+    isActive?: boolean;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<LeavePolicyDto>>('/leave/policies', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listBalances: (params?: { year?: number; employeeId?: string; departmentId?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.year) q.set('year', String(params.year));
+    if (params?.employeeId) q.set('employeeId', params.employeeId);
+    if (params?.departmentId) q.set('departmentId', params.departmentId);
+    const qs = q.toString();
+    return apiRequest<ApiSuccessEnvelope<LeaveBalanceDto[]>>(
+      `/leave/balances${qs ? `?${qs}` : ''}`,
+    );
+  },
+  initializeBalances: (body: { year?: number; departmentId?: string | null }) =>
+    apiRequest<ApiSuccessEnvelope<{ createdCount: number; year: number }>>(
+      '/leave/balances/initialize',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  adjustBalance: (body: {
+    employeeId: string;
+    leaveTypeId: string;
+    year?: number;
+    deltaDays: number;
+    reason: string;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<LeaveBalanceDto>>('/leave/balances/adjust', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getRequest: (id: string) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>(`/leave/requests/${id}`),
+  createRequest: (body: {
+    employeeId?: string;
+    leaveTypeId: string;
+    startDateLocal: string;
+    endDateLocal: string;
+    startPortion?: LeavePortionDto;
+    endPortion?: LeavePortionDto;
+    reasonLo: string;
+    reasonEn?: string;
+    delegateEmployeeId?: string | null;
+    handoverNotes?: string | null;
+    attachmentFileIds?: string[];
+    submitNow?: boolean;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>('/leave/requests', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateRequest: (
+    id: string,
+    body: Partial<{
+      leaveTypeId: string;
+      startDateLocal: string;
+      endDateLocal: string;
+      startPortion: LeavePortionDto;
+      endPortion: LeavePortionDto;
+      reasonLo: string;
+      reasonEn: string;
+      delegateEmployeeId: string | null;
+      handoverNotes: string | null;
+      attachmentFileIds: string[];
+      submitNow: boolean;
+    }>,
+  ) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>(`/leave/requests/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  submitRequest: (id: string) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>(`/leave/requests/${id}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  decideRequest: (
+    id: string,
+    body: { decision: 'APPROVE' | 'REJECT' | 'RETURN'; comment?: string | null },
+  ) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>(`/leave/requests/${id}/decide`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cancelRequest: (id: string, body: { reason: string }) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>(`/leave/requests/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  attachmentDownloadUrl: (requestId: string, fileId: string) =>
+    `${getApiBaseUrl()}/leave/requests/${requestId}/attachments/${fileId}`,
+};
+
+export const hrKpiApi = {
+  dashboard: (params?: {
+    cycleId?: string;
+    departmentId?: string;
+    status?: string;
+    scopeView?: 'ALL' | 'MY' | 'DEPARTMENT';
+    search?: string;
+    crossFilterKey?: string;
+    crossFilterValue?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') q.set(k, String(v));
+      });
+    }
+    const qs = q.toString();
+    return apiRequest<ApiSuccessEnvelope<KpiDashboardPayload>>(
+      `/hr/kpi/dashboard${qs ? `?${qs}` : ''}`,
+    );
+  },
+  listCycles: () => apiRequest<ApiSuccessEnvelope<KpiCycleDto[]>>('/hr/kpi/cycles'),
+  createCycle: (body: {
+    cycleCode: string;
+    year: number;
+    nameLo: string;
+    nameEn: string;
+    startDateLocal: string;
+    endDateLocal: string;
+    status?: KpiCycleStatusDto;
+    departmentId?: string | null;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<KpiCycleDto>>('/hr/kpi/cycles', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateCycle: (
+    id: string,
+    body: Partial<{
+      nameLo: string;
+      nameEn: string;
+      startDateLocal: string;
+      endDateLocal: string;
+      status: KpiCycleStatusDto;
+    }>,
+  ) =>
+    apiRequest<ApiSuccessEnvelope<KpiCycleDto>>(`/hr/kpi/cycles/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  addTemplate: (body: {
+    cycleId: string;
+    code: string;
+    titleLo: string;
+    titleEn: string;
+    descriptionLo?: string | null;
+    descriptionEn?: string | null;
+    category?: KpiMetricCategoryDto;
+    weightPct: number;
+    targetValue: number;
+    unitLabel?: string;
+    departmentId?: string | null;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<KpiMetricTemplateDto>>('/hr/kpi/templates', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  createEvaluation: (body: {
+    cycleId: string;
+    employeeId: string;
+    reviewerEmployeeId?: string | null;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<KpiEvaluationDetailDto>>('/hr/kpi/evaluations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getEvaluation: (id: string) =>
+    apiRequest<ApiSuccessEnvelope<KpiEvaluationDetailDto>>(`/hr/kpi/evaluations/${id}`),
+  submitSelfAssessment: (
+    id: string,
+    body: {
+      employeeComment?: string | null;
+      submitForReview?: boolean;
+      items: Array<{
+        id: string;
+        selfActualValue?: number | null;
+        selfScore: number;
+        notes?: string | null;
+      }>;
+    },
+  ) =>
+    apiRequest<ApiSuccessEnvelope<KpiEvaluationDetailDto>>(
+      `/hr/kpi/evaluations/${id}/self-assessment`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  submitManagerReview: (
+    id: string,
+    body: {
+      managerComment?: string | null;
+      hrComment?: string | null;
+      submitForApproval?: boolean;
+      items: Array<{
+        id: string;
+        managerActualValue?: number | null;
+        managerScore: number;
+        notes?: string | null;
+      }>;
+    },
+  ) =>
+    apiRequest<ApiSuccessEnvelope<KpiEvaluationDetailDto>>(
+      `/hr/kpi/evaluations/${id}/manager-review`,
+      { method: 'POST', body: JSON.stringify(body) },
     ),
 };

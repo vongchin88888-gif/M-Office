@@ -89,6 +89,22 @@ export class SearchService {
         requiredPermission: 'hr:import:manage',
       },
       {
+        id: 'route-hr-kpi',
+        route: '/hr/kpi',
+        titleLo: 'ການປະເມີນຜົນງານ KPI ພະນັກງານ (M02)',
+        titleEn: 'HR KPI & Performance Evaluation (M02)',
+        moduleCode: 'M02',
+        requiredPermission: 'hr:kpi:view',
+      },
+      {
+        id: 'route-leave',
+        route: '/leave',
+        titleLo: 'ລະບົບຄຸ້ມຄອງການລາພັກ (M04)',
+        titleEn: 'Leave Management Center (M04)',
+        moduleCode: 'M04',
+        requiredPermission: 'leave:request:view',
+      },
+      {
         id: 'route-attendance',
         route: '/attendance',
         titleLo: 'ແຜງຄວບຄຸມການເຂົ້າ-ອອກວຽກ (M03)',
@@ -995,6 +1011,112 @@ export class SearchService {
           subtitleEn: `${vb.vehicle?.plateNumber ?? '-'} · ${vb.departureDateLocal} · ${vb.status}`,
           route: `/vehicles?bookingId=${vb.id}`,
           moduleCode: 'M09',
+        });
+      }
+    }
+
+    // 11. Permission & Scope-filtered Leave Requests (M04)
+    if (auth.permissionMap.has('leave:request:view')) {
+      const { appliedScope: lvScope, allowedDepartmentIds: lvDeptIds } =
+        this.scopeAuth.assertDepartmentFilterAllowed(auth, 'leave:request:view');
+      const isSuperAdmin = auth.roleCodes.includes('SUPER_ADMIN');
+      const lvOwnOr: Prisma.LeaveRequestWhereInput[] = [
+        { requesterUserId: auth.userId },
+        ...(auth.employeeId ? [{ employeeId: auth.employeeId }] : []),
+      ];
+      const lvScopeClause: Prisma.LeaveRequestWhereInput = isSuperAdmin
+        ? {}
+        : lvScope === 'GLOBAL'
+          ? {}
+          : lvScope === 'DEPARTMENT' && lvDeptIds
+            ? { OR: [{ departmentId: { in: lvDeptIds } }, ...lvOwnOr] }
+            : { OR: lvOwnOr };
+
+      const leaveRows = await this.prisma.leaveRequest.findMany({
+        where: {
+          AND: [
+            { deletedAt: null },
+            lvScopeClause,
+            {
+              OR: [
+                { requestCode: { contains: query.q, mode: 'insensitive' as const } },
+                { reasonLo: { contains: query.q, mode: 'insensitive' as const } },
+                { reasonEn: { contains: query.q, mode: 'insensitive' as const } },
+              ],
+            },
+          ],
+        },
+        include: {
+          employee: { select: { fullNameLo: true, fullNameEn: true } },
+          leaveType: { select: { nameLo: true, nameEn: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      });
+
+      for (const lr of leaveRows) {
+        results.push({
+          id: `lv-${lr.id}`,
+          category: 'LEAVE_REQUEST',
+          titleLo: `${lr.requestCode} · ${lr.employee.fullNameLo}`,
+          titleEn: `${lr.requestCode} · ${lr.employee.fullNameEn}`,
+          subtitleLo: `${lr.leaveType.nameLo} · ${lr.startDateLocal} (${lr.totalDays}d) · ${lr.status}`,
+          subtitleEn: `${lr.leaveType.nameEn} · ${lr.startDateLocal} (${lr.totalDays}d) · ${lr.status}`,
+          route: `/leave?requestId=${lr.id}`,
+          moduleCode: 'M04',
+        });
+      }
+    }
+
+    // 12. Permission & Scope-filtered KPI Evaluations (M02)
+    if (auth.permissionMap.has('hr:kpi:view')) {
+      const { appliedScope: kpiScope, allowedDepartmentIds: kpiDeptIds } =
+        this.scopeAuth.assertDepartmentFilterAllowed(auth, 'hr:kpi:view');
+      const isSuperAdmin = auth.roleCodes.includes('SUPER_ADMIN');
+      const kpiOwnClause: Prisma.KpiEvaluationWhereInput = auth.employeeId
+        ? { OR: [{ employeeId: auth.employeeId }, { reviewerEmployeeId: auth.employeeId }] }
+        : { employeeId: '00000000-0000-0000-0000-000000000000' };
+      const kpiScopeClause: Prisma.KpiEvaluationWhereInput = isSuperAdmin
+        ? {}
+        : kpiScope === 'GLOBAL'
+          ? {}
+          : kpiScope === 'DEPARTMENT' && kpiDeptIds
+            ? { OR: [{ departmentId: { in: kpiDeptIds } }, kpiOwnClause] }
+            : kpiOwnClause;
+
+      const kpiRows = await this.prisma.kpiEvaluation.findMany({
+        where: {
+          AND: [
+            { deletedAt: null },
+            kpiScopeClause,
+            {
+              OR: [
+                { evaluationCode: { contains: query.q, mode: 'insensitive' as const } },
+                { ratingBand: { contains: query.q, mode: 'insensitive' as const } },
+                { employee: { fullNameLo: { contains: query.q, mode: 'insensitive' as const } } },
+                { employee: { fullNameEn: { contains: query.q, mode: 'insensitive' as const } } },
+              ],
+            },
+          ],
+        },
+        include: {
+          cycle: { select: { cycleCode: true } },
+          employee: { select: { fullNameLo: true, fullNameEn: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      });
+
+      for (const kpi of kpiRows) {
+        results.push({
+          id: `kpi-${kpi.id}`,
+          category: 'KPI_EVALUATION',
+          titleLo: `${kpi.evaluationCode} · ${kpi.employee.fullNameLo}`,
+          titleEn: `${kpi.evaluationCode} · ${kpi.employee.fullNameEn}`,
+          subtitleLo: `${kpi.cycle.cycleCode} · ${kpi.status}`,
+          subtitleEn: `${kpi.cycle.cycleCode} · ${kpi.status}`,
+          route: `/hr/kpi?evalId=${kpi.id}`,
+          moduleCode: 'M02',
         });
       }
     }

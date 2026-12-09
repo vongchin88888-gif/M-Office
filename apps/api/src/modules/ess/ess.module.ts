@@ -3,6 +3,7 @@ import { ApprovalsModule } from '../approvals/approvals.module';
 import { AttendanceModule } from '../attendance/attendance.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { HrModule } from '../hr/hr.module';
+import { LeaveModule } from '../leave/leave.module';
 import { MeetingsModule } from '../meetings/meetings.module';
 import { PlatformUiModule } from '../platform-ui/platform-ui.module';
 import { TasksModule } from '../tasks/tasks.module';
@@ -14,6 +15,7 @@ import { EssService } from './ess.service';
   imports: [
     PlatformUiModule,
     HrModule,
+    LeaveModule,
     AttendanceModule,
     TasksModule,
     DocumentsModule,

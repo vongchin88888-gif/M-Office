@@ -4,13 +4,13 @@ export function buildEssModuleReadiness(
   moduleCode: 'M04' | 'M08' | 'M09' | 'M11',
 ): EssModuleReadinessDto {
   const openQuestionsByModule: Record<'M04' | 'M08' | 'M09' | 'M11', string[]> = {
-    M04: ['OQ-LV-01', 'OQ-LV-02', 'OQ-LV-03', 'OQ-LV-04'],
+    M04: [],
     M08: ['OQ-AST-01'],
     M09: [],
     M11: ['OQ-NOTIF-01'],
   };
 
-  const implemented = moduleCode === 'M09';
+  const implemented = moduleCode === 'M04' || moduleCode === 'M09';
   return {
     moduleCode,
     moduleImplemented: implemented,

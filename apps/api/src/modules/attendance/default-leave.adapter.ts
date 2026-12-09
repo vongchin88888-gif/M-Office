@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EmploymentStatus, type Employee } from '@moffice/database';
+import { LeaveService } from '../leave/leave.service';
 import {
   buildLeaveLookupKey,
   type ApprovedLeaveDayRecord,
@@ -16,6 +17,8 @@ import { enumerateDateRange } from './attendance-calculator';
 export class DefaultApprovedLeaveAdapter implements ApprovedLeaveIntegrationPort {
   private readonly registeredTestLeaves = new Map<string, ApprovedLeaveDayRecord>();
 
+  constructor(@Optional() @Inject(LeaveService) private readonly leaveService?: LeaveService) {}
+
   registerApprovedLeaveOverride(record: ApprovedLeaveDayRecord): void {
     this.registeredTestLeaves.set(buildLeaveLookupKey(record.employeeId, record.leaveDate), record);
   }
@@ -29,7 +32,9 @@ export class DefaultApprovedLeaveAdapter implements ApprovedLeaveIntegrationPort
     fromDateStr: string,
     toDateStr: string,
   ): Promise<Map<string, ApprovedLeaveDayRecord>> {
-    const result = new Map<string, ApprovedLeaveDayRecord>();
+    const result = this.leaveService
+      ? await this.leaveService.getApprovedLeavesForRange(employees, fromDateStr, toDateStr)
+      : new Map<string, ApprovedLeaveDayRecord>();
     const dates = enumerateDateRange(fromDateStr, toDateStr);
 
     for (const emp of employees) {
@@ -38,7 +43,7 @@ export class DefaultApprovedLeaveAdapter implements ApprovedLeaveIntegrationPort
         const registered = this.registeredTestLeaves.get(key);
         if (registered) {
           result.set(key, registered);
-        } else if (emp.employmentStatus === EmploymentStatus.ON_LEAVE) {
+        } else if (!result.has(key) && emp.employmentStatus === EmploymentStatus.ON_LEAVE) {
           result.set(key, {
             employeeId: emp.id,
             leaveDate: dateStr,

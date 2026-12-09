@@ -65,6 +65,13 @@ export {
   VehicleBookingStatus,
   VehicleMaintenanceType,
   VehicleMaintenanceStatus,
+  LeaveAccrualMode,
+  LeavePortion,
+  LeaveRequestStatus,
+  LeaveLedgerTxType,
+  KpiCycleStatus,
+  EmployeeKpiReviewStatus,
+  KpiMetricCategory,
 } from '@prisma/client';
 export type {
   Prisma,
@@ -152,4 +159,14 @@ export type {
   VehicleTripLog,
   VehicleFuelLog,
   VehicleMaintenanceLog,
+  LeaveType,
+  LeavePolicy,
+  LeaveBalance,
+  LeaveBalanceLedger,
+  LeaveRequest,
+  LeaveRequestAttachment,
+  KpiCycle,
+  KpiMetricTemplate,
+  KpiEvaluation,
+  KpiEvaluationItem,
 } from '@prisma/client';

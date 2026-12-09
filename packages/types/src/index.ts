@@ -345,7 +345,9 @@ export type SearchResultCategory =
   | 'MEETING'
   | 'MEETING_ROOM'
   | 'VEHICLE'
-  | 'VEHICLE_BOOKING';
+  | 'VEHICLE_BOOKING'
+  | 'LEAVE_REQUEST'
+  | 'KPI_EVALUATION';
 
 export interface SearchResultItemDto {
   id: string;
@@ -2561,6 +2563,8 @@ export interface EssDashboardPayload {
     takenLeaveDaysInPeriod: number;
     recentLeaveDays: Array<{ dateLocal: string; notes: string | null }>;
     workflowLeaveRequests: WorkflowInstanceDto[];
+    balances?: LeaveBalanceDto[];
+    recentRequests?: LeaveRequestRowDto[];
   };
   assetsIntegration: {
     readiness: EssModuleReadinessDto;
@@ -2800,6 +2804,7 @@ export interface MasterDashboardPayload {
       meta: MasterChartMetaDto;
       fromAttendanceDaysCount: number;
       fromWorkflowRequestsCount: number;
+      fromLeaveRequestsCount?: number;
       buckets: Array<{ key: string; labelLo: string; labelEn: string; count: number }>;
     };
     taskProgress: {
@@ -3500,4 +3505,380 @@ export interface VehicleDetailPayload {
   fuelLogs: VehicleFuelLogDto[];
   maintenanceLogs: VehicleMaintenanceLogDto[];
   reminders: VehicleReminderDto[];
+}
+
+// ============================================================================
+// Phase B: Leave Management (M04) & HR KPI / Performance Evaluation (M02)
+// ============================================================================
+
+export type LeaveAccrualModeDto = 'UPFRONT_ANNUAL' | 'MONTHLY_PRO_RATA' | 'UNLIMITED';
+export type LeavePortionDto = 'FULL' | 'AM' | 'PM';
+export type LeaveRequestStatusDto =
+  'DRAFT' | 'PENDING_APPROVAL' | 'RETURNED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type LeaveLedgerTxTypeDto =
+  | 'GRANT'
+  | 'CARRYOVER'
+  | 'ACCRUAL'
+  | 'RESERVE'
+  | 'RELEASE_RESERVE'
+  | 'DEDUCT'
+  | 'ADJUSTMENT'
+  | 'REVERSAL';
+
+export interface LeaveTypeDto {
+  id: string;
+  code: string;
+  nameLo: string;
+  nameEn: string;
+  descriptionLo: string | null;
+  descriptionEn: string | null;
+  isPaid: boolean;
+  allowHalfDay: boolean;
+  isDeductible: boolean;
+  requiresAttachment: boolean;
+  attachmentRequiredAfterDays: number | null;
+  defaultAnnualQuotaDays: number;
+  maxCarryoverDays: number;
+  accrualMode: LeaveAccrualModeDto;
+  minAdvanceDays: number;
+  sortOrder: number;
+  isPlaceholder: boolean;
+  isActive: boolean;
+}
+
+export interface LeavePolicyDto {
+  id: string;
+  code: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeNameLo: string;
+  leaveTypeNameEn: string;
+  departmentId: string | null;
+  departmentCode: string | null;
+  departmentNameLo: string | null;
+  departmentNameEn: string | null;
+  nameLo: string;
+  nameEn: string;
+  annualQuotaDays: number;
+  accrualMode: LeaveAccrualModeDto;
+  maxCarryoverDays: number;
+  minTenureMonths: number;
+  requiresAttachmentAfterDays: number | null;
+  effectiveFromYear: number;
+  isActive: boolean;
+}
+
+export interface LeaveBalanceDto {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameLo: string;
+  employeeNameEn: string;
+  departmentId: string;
+  departmentCode: string;
+  departmentNameLo: string;
+  departmentNameEn: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeNameLo: string;
+  leaveTypeNameEn: string;
+  isDeductible: boolean;
+  allowHalfDay: boolean;
+  requiresAttachment: boolean;
+  attachmentRequiredAfterDays: number | null;
+  year: number;
+  entitledDays: number;
+  carriedOverDays: number;
+  accruedDays: number;
+  adjustedDays: number;
+  pendingDays: number;
+  usedDays: number;
+  availableDays: number;
+  updatedAtUtc: string;
+}
+
+export interface LeaveBalanceLedgerDto {
+  id: string;
+  leaveBalanceId: string;
+  leaveRequestId: string | null;
+  requestCode: string | null;
+  txType: LeaveLedgerTxTypeDto;
+  deltaDays: number;
+  balanceAfterDays: number;
+  reason: string;
+  actorDisplayName: string | null;
+  createdAtUtc: string;
+}
+
+export interface LeaveRequestAttachmentDto {
+  id: string;
+  fileObjectId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAtUtc: string;
+}
+
+export interface LeaveRequestRowDto {
+  id: string;
+  requestCode: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameLo: string;
+  employeeNameEn: string;
+  departmentId: string;
+  departmentCode: string;
+  departmentNameLo: string;
+  departmentNameEn: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeNameLo: string;
+  leaveTypeNameEn: string;
+  isPaid: boolean;
+  startDateLocal: string;
+  endDateLocal: string;
+  startPortion: LeavePortionDto;
+  endPortion: LeavePortionDto;
+  totalDays: number;
+  reasonLo: string;
+  reasonEn: string;
+  delegateEmployeeId: string | null;
+  delegateEmployeeNameLo: string | null;
+  delegateEmployeeNameEn: string | null;
+  handoverNotes: string | null;
+  status: LeaveRequestStatusDto;
+  workflowInstanceId: string | null;
+  submittedAtUtc: string | null;
+  decidedAtUtc: string | null;
+  cancelledAtUtc: string | null;
+  cancellationReason: string | null;
+  attachmentsCount: number;
+  createdAtUtc: string;
+  canApprove: boolean;
+  canCancel: boolean;
+}
+
+export interface LeaveRequestDetailDto extends LeaveRequestRowDto {
+  attachments: LeaveRequestAttachmentDto[];
+  ledgerEntries: LeaveBalanceLedgerDto[];
+  workflowStatus: string | null;
+  workflowTasks: Array<{
+    id: string;
+    stageKey: string;
+    stageOrder: number;
+    status: string;
+    assigneeDisplayName: string | null;
+    decidedAtUtc: string | null;
+    comment: string | null;
+  }>;
+}
+
+export interface LeaveCalendarEntryDto {
+  id: string;
+  requestCode: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameLo: string;
+  employeeNameEn: string;
+  departmentId: string;
+  departmentCode: string;
+  departmentNameLo: string;
+  departmentNameEn: string;
+  leaveTypeCode: string;
+  leaveTypeNameLo: string;
+  leaveTypeNameEn: string;
+  startDateLocal: string;
+  endDateLocal: string;
+  startPortion: LeavePortionDto;
+  endPortion: LeavePortionDto;
+  totalDays: number;
+  status: LeaveRequestStatusDto;
+}
+
+export interface LeaveDashboardPayload {
+  policyNotice: {
+    configurablePolicies: boolean;
+    messageLo: string;
+    messageEn: string;
+  };
+  kpis: {
+    totalRequests: number;
+    pendingApprovalCount: number;
+    approvedCount: number;
+    approvedDaysTotal: number;
+    onLeaveTodayCount: number;
+    utilizationRatePct: number;
+    rejectedOrCancelledCount: number;
+    activeLeaveTypesCount: number;
+  };
+  charts: {
+    byLeaveType: Array<{
+      leaveTypeId: string;
+      code: string;
+      labelLo: string;
+      labelEn: string;
+      requestsCount: number;
+      daysTotal: number;
+    }>;
+    byStatus: ChartBucketItem[];
+    byDepartment: Array<{
+      departmentId: string;
+      code: string;
+      labelLo: string;
+      labelEn: string;
+      requestsCount: number;
+      daysTotal: number;
+    }>;
+    monthlyTrend: Array<{
+      month: string;
+      requestsCount: number;
+      daysTotal: number;
+    }>;
+  };
+  leaveTypes: LeaveTypeDto[];
+  policies: LeavePolicyDto[];
+  myBalances: LeaveBalanceDto[];
+  teamBalances: {
+    items: LeaveBalanceDto[];
+    total: number;
+  };
+  requests: {
+    items: LeaveRequestRowDto[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+  calendarEntries: LeaveCalendarEntryDto[];
+  departments: DepartmentDto[];
+}
+
+export type KpiCycleStatusDto = 'DRAFT' | 'OPEN' | 'REVIEWING' | 'CLOSED' | 'ARCHIVED';
+export type EmployeeKpiReviewStatusDto =
+  'DRAFT' | 'SELF_SUBMITTED' | 'MANAGER_REVIEWED' | 'PENDING_APPROVAL' | 'COMPLETED' | 'CANCELLED';
+export type KpiMetricCategoryDto =
+  'OPERATIONAL' | 'STRATEGIC' | 'COMPLIANCE' | 'ATTENDANCE_QUALITY' | 'DEVELOPMENT';
+
+export interface KpiMetricTemplateDto {
+  id: string;
+  cycleId: string;
+  code: string;
+  titleLo: string;
+  titleEn: string;
+  descriptionLo: string | null;
+  descriptionEn: string | null;
+  category: KpiMetricCategoryDto;
+  weightPct: number;
+  targetValue: number;
+  unitLabel: string;
+  departmentId: string | null;
+  departmentCode: string | null;
+  isActive: boolean;
+}
+
+export interface KpiCycleDto {
+  id: string;
+  cycleCode: string;
+  year: number;
+  nameLo: string;
+  nameEn: string;
+  startDateLocal: string;
+  endDateLocal: string;
+  status: KpiCycleStatusDto;
+  departmentId: string | null;
+  departmentCode: string | null;
+  departmentNameLo: string | null;
+  departmentNameEn: string | null;
+  templatesCount: number;
+  evaluationsCount: number;
+  completedCount: number;
+  templates: KpiMetricTemplateDto[];
+}
+
+export interface KpiEvaluationItemDto {
+  id: string;
+  templateId: string | null;
+  titleLo: string;
+  titleEn: string;
+  category: KpiMetricCategoryDto;
+  weightPct: number;
+  targetValue: number;
+  unitLabel: string;
+  selfActualValue: number | null;
+  selfScore: number | null;
+  managerActualValue: number | null;
+  managerScore: number | null;
+  notes: string | null;
+  sortOrder: number;
+}
+
+export interface KpiEvaluationRowDto {
+  id: string;
+  evaluationCode: string;
+  cycleId: string;
+  cycleCode: string;
+  cycleNameLo: string;
+  cycleNameEn: string;
+  year: number;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameLo: string;
+  employeeNameEn: string;
+  departmentId: string;
+  departmentCode: string;
+  departmentNameLo: string;
+  departmentNameEn: string;
+  reviewerEmployeeId: string | null;
+  reviewerNameLo: string | null;
+  reviewerNameEn: string | null;
+  status: EmployeeKpiReviewStatusDto;
+  selfTotalScore: number | null;
+  finalTotalScore: number | null;
+  ratingBand: string | null;
+  workflowInstanceId: string | null;
+  submittedAtUtc: string | null;
+  reviewedAtUtc: string | null;
+  completedAtUtc: string | null;
+  itemsCount: number;
+  canSelfSubmit: boolean;
+  canManagerReview: boolean;
+}
+
+export interface KpiEvaluationDetailDto extends KpiEvaluationRowDto {
+  employeeComment: string | null;
+  managerComment: string | null;
+  hrComment: string | null;
+  items: KpiEvaluationItemDto[];
+  workflowStatus: string | null;
+}
+
+export interface KpiDashboardPayload {
+  kpis: {
+    activeCyclesCount: number;
+    totalEvaluations: number;
+    completedEvaluations: number;
+    completionRatePct: number;
+    averageFinalScore: number;
+    pendingSelfCount: number;
+    pendingReviewOrApprovalCount: number;
+  };
+  charts: {
+    byStatus: ChartBucketItem[];
+    byRatingBand: Array<{ band: string; count: number }>;
+    byDepartmentScore: Array<{
+      departmentId: string;
+      code: string;
+      labelLo: string;
+      labelEn: string;
+      averageScore: number;
+      evaluationsCount: number;
+    }>;
+  };
+  cycles: KpiCycleDto[];
+  evaluations: {
+    items: KpiEvaluationRowDto[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+  departments: DepartmentDto[];
 }

@@ -315,6 +315,63 @@ enum DocumentAccessType {
   EXPORT
 }
 
+enum LeaveAccrualMode {
+  UPFRONT_ANNUAL
+  MONTHLY_PRO_RATA
+  UNLIMITED
+}
+
+enum LeavePortion {
+  FULL
+  AM
+  PM
+}
+
+enum LeaveRequestStatus {
+  DRAFT
+  PENDING_APPROVAL
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum LeaveLedgerTxType {
+  GRANT
+  CARRYOVER
+  ACCRUAL
+  RESERVE
+  RELEASE_RESERVE
+  DEDUCT
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum KpiCycleStatus {
+  DRAFT
+  OPEN
+  REVIEWING
+  CLOSED
+  ARCHIVED
+}
+
+enum EmployeeKpiReviewStatus {
+  DRAFT
+  SELF_SUBMITTED
+  MANAGER_REVIEWED
+  PENDING_APPROVAL
+  COMPLETED
+  CANCELLED
+}
+
+enum KpiMetricCategory {
+  OPERATIONAL
+  STRATEGIC
+  COMPLIANCE
+  ATTENDANCE_QUALITY
+  DEVELOPMENT
+}
+
 model Organization {
   id            String   @id @default(uuid()) @db.Uuid
   code          String   @unique @db.VarChar(32)
@@ -380,6 +437,11 @@ model Department {
   reportSchedules          ReportSchedule[]
   vehicles                 Vehicle[]
   vehicleRequests          VehicleRequest[]
+  leavePolicies            LeavePolicy[]
+  leaveRequests            LeaveRequest[]
+  kpiCycles                KpiCycle[]
+  kpiMetricTemplates       KpiMetricTemplate[]
+  kpiEvaluations           KpiEvaluation[]
 
   @@index([organizationId, isActive])
   @@index([parentId])
@@ -484,6 +546,11 @@ model Employee {
   essProfileChangeRequests   EssProfileChangeRequest[]
   driverProfile              Driver?
   vehicleRequests            VehicleRequest[]
+  leaveBalances              LeaveBalance[]
+  leaveRequests              LeaveRequest[]             @relation("LeaveRequestEmployee")
+  leaveDelegations           LeaveRequest[]             @relation("LeaveRequestDelegate")
+  kpiEvaluations             KpiEvaluation[]            @relation("KpiEvaluationEmployee")
+  reviewedKpiEvaluations     KpiEvaluation[]            @relation("KpiEvaluationReviewer")
   user                  User?
 
   @@index([departmentId, employmentStatus])
@@ -595,6 +662,10 @@ model User {
   vehicleTripLogsLogged          VehicleTripLog[]            @relation("VehicleTripLogAuthor")
   vehicleFuelLogsLogged          VehicleFuelLog[]            @relation("VehicleFuelLogAuthor")
   vehicleMaintenanceLogsCreated  VehicleMaintenanceLog[]     @relation("VehicleMaintenanceLogAuthor")
+  leaveRequestsRequested         LeaveRequest[]              @relation("LeaveRequestRequesterUser")
+  leaveRequestsCancelled         LeaveRequest[]              @relation("LeaveRequestCancellerUser")
+  leaveBalanceLedgerActions      LeaveBalanceLedger[]        @relation("LeaveLedgerActor")
+  kpiCyclesCreated               KpiCycle[]                  @relation("KpiCycleCreator")
 
   @@index([isActive, isLocked, isDevOnly])
   @@map("users")
@@ -747,6 +818,7 @@ model FileObject {
   reportExportJobs                ReportExportJob[]
   vehicleFuelReceipts             VehicleFuelLog[]       @relation("VehicleFuelReceiptFile")
   vehicleMaintenanceReceipts      VehicleMaintenanceLog[] @relation("VehicleMaintenanceReceiptFile")
+  leaveRequestAttachments         LeaveRequestAttachment[] @relation("LeaveRequestAttachmentFile")
 
   @@index([moduleCode, status])
   @@map("file_objects")
@@ -1468,6 +1540,8 @@ model WorkflowInstance {
   actions               ApprovalAction[]
   attendanceCorrections AttendanceCorrection[] @relation("AttendanceCorrectionWorkflow")
   documents             Document[]             @relation("DocumentWorkflow")
+  leaveRequests         LeaveRequest[]         @relation("LeaveRequestWorkflow")
+  kpiEvaluations        KpiEvaluation[]        @relation("KpiEvaluationWorkflow")
 
   @@unique([subjectType, subjectId])
   @@index([status, dueAtUtc])
@@ -2877,4 +2951,265 @@ model VehicleMaintenanceLog {
   @@index([vehicleId, scheduledDateLocal])
   @@index([status, scheduledDateLocal])
   @@map("vehicle_maintenance_logs")
+}
+
+model LeaveType {
+  id                          String           @id @default(uuid()) @db.Uuid
+  code                        String           @unique @db.VarChar(32)
+  nameLo                      String           @map("name_lo") @db.VarChar(160)
+  nameEn                      String           @map("name_en") @db.VarChar(160)
+  descriptionLo               String?          @map("description_lo") @db.VarChar(500)
+  descriptionEn               String?          @map("description_en") @db.VarChar(500)
+  isPaid                      Boolean          @default(true) @map("is_paid")
+  allowHalfDay                Boolean          @default(true) @map("allow_half_day")
+  isDeductible                Boolean          @default(true) @map("is_deductible")
+  requiresAttachment          Boolean          @default(false) @map("requires_attachment")
+  attachmentRequiredAfterDays Int?             @map("attachment_required_after_days")
+  defaultAnnualQuotaDays      Decimal          @default(0) @map("default_annual_quota_days") @db.Decimal(6, 2)
+  maxCarryoverDays            Decimal          @default(0) @map("max_carryover_days") @db.Decimal(6, 2)
+  accrualMode                 LeaveAccrualMode @default(UPFRONT_ANNUAL) @map("accrual_mode")
+  minAdvanceDays              Int              @default(0) @map("min_advance_days")
+  sortOrder                   Int              @default(0) @map("sort_order")
+  isPlaceholder               Boolean          @default(true) @map("is_placeholder")
+  isActive                    Boolean          @default(true) @map("is_active")
+  createdAt                   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  policies LeavePolicy[]
+  balances LeaveBalance[]
+  requests LeaveRequest[]
+
+  @@index([isActive, sortOrder])
+  @@map("leave_types")
+}
+
+model LeavePolicy {
+  id                          String           @id @default(uuid()) @db.Uuid
+  code                        String           @unique @db.VarChar(48)
+  leaveTypeId                 String           @map("leave_type_id") @db.Uuid
+  departmentId                String?          @map("department_id") @db.Uuid
+  nameLo                      String           @map("name_lo") @db.VarChar(200)
+  nameEn                      String           @map("name_en") @db.VarChar(200)
+  annualQuotaDays             Decimal          @map("annual_quota_days") @db.Decimal(6, 2)
+  accrualMode                 LeaveAccrualMode @default(UPFRONT_ANNUAL) @map("accrual_mode")
+  maxCarryoverDays            Decimal          @default(0) @map("max_carryover_days") @db.Decimal(6, 2)
+  minTenureMonths             Int              @default(0) @map("min_tenure_months")
+  requiresAttachmentAfterDays Int?             @map("requires_attachment_after_days")
+  effectiveFromYear           Int              @default(2026) @map("effective_from_year")
+  isActive                    Boolean          @default(true) @map("is_active")
+  createdAt                   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  leaveType  LeaveType   @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([leaveTypeId, departmentId, isActive])
+  @@map("leave_policies")
+}
+
+model LeaveBalance {
+  id              String   @id @default(uuid()) @db.Uuid
+  employeeId      String   @map("employee_id") @db.Uuid
+  leaveTypeId     String   @map("leave_type_id") @db.Uuid
+  year            Int
+  entitledDays    Decimal  @default(0) @map("entitled_days") @db.Decimal(7, 2)
+  carriedOverDays Decimal  @default(0) @map("carried_over_days") @db.Decimal(7, 2)
+  accruedDays     Decimal  @default(0) @map("accrued_days") @db.Decimal(7, 2)
+  adjustedDays    Decimal  @default(0) @map("adjusted_days") @db.Decimal(7, 2)
+  pendingDays     Decimal  @default(0) @map("pending_days") @db.Decimal(7, 2)
+  usedDays        Decimal  @default(0) @map("used_days") @db.Decimal(7, 2)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee  Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType LeaveType            @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  ledgers   LeaveBalanceLedger[]
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@index([year, leaveTypeId])
+  @@map("leave_balances")
+}
+
+model LeaveBalanceLedger {
+  id               String            @id @default(uuid()) @db.Uuid
+  leaveBalanceId   String            @map("leave_balance_id") @db.Uuid
+  leaveRequestId   String?           @map("leave_request_id") @db.Uuid
+  txType           LeaveLedgerTxType @map("tx_type")
+  deltaDays        Decimal           @map("delta_days") @db.Decimal(7, 2)
+  balanceAfterDays Decimal           @map("balance_after_days") @db.Decimal(7, 2)
+  reason           String            @db.VarChar(400)
+  actorUserId      String?           @map("actor_user_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  leaveBalance LeaveBalance  @relation(fields: [leaveBalanceId], references: [id], onDelete: Cascade)
+  leaveRequest LeaveRequest? @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  actorUser    User?         @relation("LeaveLedgerActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([leaveBalanceId, createdAt])
+  @@index([leaveRequestId])
+  @@map("leave_balance_ledger")
+}
+
+model LeaveRequest {
+  id                 String             @id @default(uuid()) @db.Uuid
+  requestCode        String             @unique @map("request_code") @db.VarChar(32)
+  employeeId         String             @map("employee_id") @db.Uuid
+  requesterUserId    String             @map("requester_user_id") @db.Uuid
+  departmentId       String             @map("department_id") @db.Uuid
+  leaveTypeId        String             @map("leave_type_id") @db.Uuid
+  startDateLocal     String             @map("start_date_local") @db.VarChar(10)
+  endDateLocal       String             @map("end_date_local") @db.VarChar(10)
+  startPortion       LeavePortion       @default(FULL) @map("start_portion")
+  endPortion         LeavePortion       @default(FULL) @map("end_portion")
+  totalDays          Decimal            @map("total_days") @db.Decimal(6, 2)
+  reasonLo           String             @map("reason_lo") @db.VarChar(500)
+  reasonEn           String             @map("reason_en") @db.VarChar(500)
+  delegateEmployeeId String?            @map("delegate_employee_id") @db.Uuid
+  handoverNotes      String?            @map("handover_notes") @db.VarChar(1000)
+  status             LeaveRequestStatus @default(DRAFT)
+  workflowInstanceId String?            @map("workflow_instance_id") @db.Uuid
+  submittedAtUtc     DateTime?          @map("submitted_at_utc") @db.Timestamptz(6)
+  decidedAtUtc       DateTime?          @map("decided_at_utc") @db.Timestamptz(6)
+  cancelledAtUtc     DateTime?          @map("cancelled_at_utc") @db.Timestamptz(6)
+  cancelledByUserId  String?            @map("cancelled_by_user_id") @db.Uuid
+  cancellationReason String?            @map("cancellation_reason") @db.VarChar(400)
+  deletedAt          DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee         Employee                 @relation("LeaveRequestEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  requesterUser    User                     @relation("LeaveRequestRequesterUser", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  department       Department               @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  leaveType        LeaveType                @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  delegateEmployee Employee?                @relation("LeaveRequestDelegate", fields: [delegateEmployeeId], references: [id], onDelete: SetNull)
+  workflowInstance WorkflowInstance?        @relation("LeaveRequestWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  cancelledByUser  User?                    @relation("LeaveRequestCancellerUser", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  attachments      LeaveRequestAttachment[]
+  ledgerEntries    LeaveBalanceLedger[]
+
+  @@index([employeeId, status, startDateLocal, endDateLocal])
+  @@index([departmentId, status, startDateLocal])
+  @@index([workflowInstanceId])
+  @@index([deletedAt, createdAt])
+  @@map("leave_requests")
+}
+
+model LeaveRequestAttachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  leaveRequestId String   @map("leave_request_id") @db.Uuid
+  fileObjectId   String   @map("file_object_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  leaveRequest LeaveRequest @relation(fields: [leaveRequestId], references: [id], onDelete: Cascade)
+  fileObject   FileObject   @relation("LeaveRequestAttachmentFile", fields: [fileObjectId], references: [id], onDelete: Restrict)
+
+  @@unique([leaveRequestId, fileObjectId])
+  @@map("leave_request_attachments")
+}
+
+model KpiCycle {
+  id             String         @id @default(uuid()) @db.Uuid
+  cycleCode      String         @unique @map("cycle_code") @db.VarChar(32)
+  year           Int
+  nameLo         String         @map("name_lo") @db.VarChar(200)
+  nameEn         String         @map("name_en") @db.VarChar(200)
+  startDateLocal String         @map("start_date_local") @db.VarChar(10)
+  endDateLocal   String         @map("end_date_local") @db.VarChar(10)
+  status         KpiCycleStatus @default(DRAFT)
+  departmentId   String?        @map("department_id") @db.Uuid
+  createdByUserId String        @map("created_by_user_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department    Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdByUser User                @relation("KpiCycleCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  templates     KpiMetricTemplate[]
+  evaluations   KpiEvaluation[]
+
+  @@index([year, status])
+  @@map("kpi_cycles")
+}
+
+model KpiMetricTemplate {
+  id            String            @id @default(uuid()) @db.Uuid
+  cycleId       String            @map("cycle_id") @db.Uuid
+  code          String            @db.VarChar(48)
+  titleLo       String            @map("title_lo") @db.VarChar(200)
+  titleEn       String            @map("title_en") @db.VarChar(200)
+  descriptionLo String?           @map("description_lo") @db.VarChar(500)
+  descriptionEn String?           @map("description_en") @db.VarChar(500)
+  category      KpiMetricCategory @default(OPERATIONAL)
+  weightPct     Decimal           @map("weight_pct") @db.Decimal(5, 2)
+  targetValue   Decimal           @map("target_value") @db.Decimal(12, 2)
+  unitLabel     String            @default("%") @map("unit_label") @db.VarChar(48)
+  departmentId  String?           @map("department_id") @db.Uuid
+  isActive      Boolean           @default(true) @map("is_active")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cycle           KpiCycle            @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  department      Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  evaluationItems KpiEvaluationItem[]
+
+  @@unique([cycleId, code])
+  @@index([cycleId, isActive])
+  @@map("kpi_metric_templates")
+}
+
+model KpiEvaluation {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  evaluationCode     String                  @unique @map("evaluation_code") @db.VarChar(32)
+  cycleId            String                  @map("cycle_id") @db.Uuid
+  employeeId         String                  @map("employee_id") @db.Uuid
+  departmentId       String                  @map("department_id") @db.Uuid
+  reviewerEmployeeId String?                 @map("reviewer_employee_id") @db.Uuid
+  status             EmployeeKpiReviewStatus @default(DRAFT)
+  selfTotalScore     Decimal?                @map("self_total_score") @db.Decimal(5, 2)
+  finalTotalScore    Decimal?                @map("final_total_score") @db.Decimal(5, 2)
+  ratingBand         String?                 @map("rating_band") @db.VarChar(24)
+  employeeComment    String?                 @map("employee_comment") @db.VarChar(1000)
+  managerComment     String?                 @map("manager_comment") @db.VarChar(1000)
+  hrComment          String?                 @map("hr_comment") @db.VarChar(1000)
+  workflowInstanceId String?                 @map("workflow_instance_id") @db.Uuid
+  submittedAtUtc     DateTime?               @map("submitted_at_utc") @db.Timestamptz(6)
+  reviewedAtUtc      DateTime?               @map("reviewed_at_utc") @db.Timestamptz(6)
+  completedAtUtc     DateTime?               @map("completed_at_utc") @db.Timestamptz(6)
+  deletedAt          DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cycle            KpiCycle            @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  employee         Employee            @relation("KpiEvaluationEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  department       Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  reviewerEmployee Employee?           @relation("KpiEvaluationReviewer", fields: [reviewerEmployeeId], references: [id], onDelete: SetNull)
+  workflowInstance WorkflowInstance?   @relation("KpiEvaluationWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  items            KpiEvaluationItem[]
+
+  @@unique([cycleId, employeeId])
+  @@index([departmentId, status])
+  @@index([workflowInstanceId])
+  @@map("kpi_evaluations")
+}
+
+model KpiEvaluationItem {
+  id                 String            @id @default(uuid()) @db.Uuid
+  evaluationId       String            @map("evaluation_id") @db.Uuid
+  templateId         String?           @map("template_id") @db.Uuid
+  titleLo            String            @map("title_lo") @db.VarChar(200)
+  titleEn            String            @map("title_en") @db.VarChar(200)
+  category           KpiMetricCategory @default(OPERATIONAL)
+  weightPct          Decimal           @map("weight_pct") @db.Decimal(5, 2)
+  targetValue        Decimal           @map("target_value") @db.Decimal(12, 2)
+  unitLabel          String            @default("%") @map("unit_label") @db.VarChar(48)
+  selfActualValue    Decimal?          @map("self_actual_value") @db.Decimal(12, 2)
+  selfScore          Decimal?          @map("self_score") @db.Decimal(5, 2)
+  managerActualValue Decimal?          @map("manager_actual_value") @db.Decimal(12, 2)
+  managerScore       Decimal?          @map("manager_score") @db.Decimal(5, 2)
+  notes              String?           @db.VarChar(500)
+  sortOrder          Int               @default(0) @map("sort_order")
+
+  evaluation KpiEvaluation      @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  template   KpiMetricTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([evaluationId, sortOrder])
+  @@map("kpi_evaluation_items")
 }

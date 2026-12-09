@@ -26,7 +26,9 @@ import { ScopeAuthorizationService } from '../../platform/security/scope-authori
 import { ApprovalsDashboardService } from '../approvals/approvals-dashboard.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { DocumentsDashboardService } from '../documents/documents-dashboard.service';
+import { HrKpiService } from '../hr/hr-kpi.service';
 import { HrService } from '../hr/hr.service';
+import { LeaveDashboardService } from '../leave/leave-dashboard.service';
 import { MeetingsDashboardService } from '../meetings/meetings-dashboard.service';
 import { SecurityService } from '../security/security.service';
 import { TasksDashboardService } from '../tasks/tasks-dashboard.service';
@@ -46,6 +48,8 @@ export class ReportsDataService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ScopeAuthorizationService) private readonly scopeAuth: ScopeAuthorizationService,
     @Inject(HrService) private readonly hrService: HrService,
+    @Inject(HrKpiService) private readonly hrKpiService: HrKpiService,
+    @Inject(LeaveDashboardService) private readonly leaveDashboardService: LeaveDashboardService,
     @Inject(AttendanceService) private readonly attendanceService: AttendanceService,
     @Inject(DocumentsDashboardService)
     private readonly documentsDashboardService: DocumentsDashboardService,
@@ -464,6 +468,9 @@ export class ReportsDataService {
         return this.attendanceService.getReportRowsForM13({ ...params, mode: 'LATE_MISSING' });
 
       case 'RPT-LEAVE-SUMMARY': {
+        if (this.hasPerm(params.auth, 'leave:request:view')) {
+          return this.leaveDashboardService.getReportRowsForM13(params);
+        }
         const parts: Array<Record<string, string | number | boolean | null>> = [];
         let scope: DataScope = DataScope.OWN;
         if (this.hasPerm(params.auth, 'attendance:record:view')) {
@@ -486,6 +493,9 @@ export class ReportsDataService {
         }
         return { appliedScope: scope, rows: parts };
       }
+
+      case 'RPT-HR-KPI':
+        return this.hrKpiService.getReportRowsForM13(params);
 
       case 'RPT-DOC-REGISTER':
         return this.documentsDashboardService.getReportRowsForM13(params);

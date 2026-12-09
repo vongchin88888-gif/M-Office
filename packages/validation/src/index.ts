@@ -2479,3 +2479,356 @@ export const vehicleExportSchema = z.object({
   scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
   search: z.string().trim().max(100).optional(),
 });
+
+// ============================================================================
+// Phase B: Leave Management (M04) & HR KPI / Performance Evaluation (M02)
+// ============================================================================
+
+export const leaveAccrualModeSchema = z.enum(['UPFRONT_ANNUAL', 'MONTHLY_PRO_RATA', 'UNLIMITED']);
+export const leavePortionSchema = z.enum(['FULL', 'AM', 'PM']);
+export const leaveRequestStatusSchema = z.enum([
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'RETURNED',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+]);
+
+export const createLeaveTypeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(32)
+    .regex(/^[A-Z0-9_]+$/),
+  nameLo: z.string().trim().min(2).max(160),
+  nameEn: z.string().trim().min(2).max(160),
+  descriptionLo: z.string().trim().max(500).optional().nullable(),
+  descriptionEn: z.string().trim().max(500).optional().nullable(),
+  isPaid: z.boolean().default(true),
+  allowHalfDay: z.boolean().default(true),
+  isDeductible: z.boolean().default(true),
+  requiresAttachment: z.boolean().default(false),
+  attachmentRequiredAfterDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
+  defaultAnnualQuotaDays: z.coerce.number().min(0).max(365).default(0),
+  maxCarryoverDays: z.coerce.number().min(0).max(180).default(0),
+  accrualMode: leaveAccrualModeSchema.default('UPFRONT_ANNUAL'),
+  minAdvanceDays: z.coerce.number().int().min(0).max(90).default(0),
+  sortOrder: z.coerce.number().int().min(0).max(999).default(10),
+  isPlaceholder: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+
+export const updateLeaveTypeSchema = createLeaveTypeSchema.omit({ code: true }).partial();
+
+export const createLeavePolicySchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(3)
+    .max(48)
+    .regex(/^[A-Z0-9_-]+$/),
+  leaveTypeId: z.string().uuid(),
+  departmentId: z.string().uuid().optional().nullable(),
+  nameLo: z.string().trim().min(2).max(200),
+  nameEn: z.string().trim().min(2).max(200),
+  annualQuotaDays: z.coerce.number().min(0).max(365),
+  accrualMode: leaveAccrualModeSchema.default('UPFRONT_ANNUAL'),
+  maxCarryoverDays: z.coerce.number().min(0).max(180).default(0),
+  minTenureMonths: z.coerce.number().int().min(0).max(600).default(0),
+  requiresAttachmentAfterDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
+  effectiveFromYear: z.coerce.number().int().min(2020).max(2100).default(2026),
+  isActive: z.boolean().default(true),
+});
+
+export const updateLeavePolicySchema = createLeavePolicySchema
+  .omit({ code: true, leaveTypeId: true })
+  .partial();
+
+export const adjustLeaveBalanceSchema = z.object({
+  employeeId: z.string().uuid(),
+  leaveTypeId: z.string().uuid(),
+  year: z.coerce.number().int().min(2020).max(2100).default(2026),
+  deltaDays: z.coerce
+    .number()
+    .min(-365)
+    .max(365)
+    .refine((v) => v !== 0, {
+      message: 'Adjustment delta days cannot be zero',
+    }),
+  reason: z.string().trim().min(3).max(400),
+});
+
+export const initLeaveBalancesSchema = z.object({
+  year: z.coerce.number().int().min(2020).max(2100).default(2026),
+  departmentId: z.string().uuid().optional().nullable(),
+});
+
+export const createLeaveRequestSchema = z
+  .object({
+    employeeId: z.string().uuid().optional(),
+    leaveTypeId: z.string().uuid(),
+    startDateLocal: isoDateOnlySchema,
+    endDateLocal: isoDateOnlySchema,
+    startPortion: leavePortionSchema.default('FULL'),
+    endPortion: leavePortionSchema.default('FULL'),
+    reasonLo: z.string().trim().min(3).max(500),
+    reasonEn: z.string().trim().min(3).max(500).optional(),
+    delegateEmployeeId: z.string().uuid().optional().nullable(),
+    handoverNotes: z.string().trim().max(1000).optional().nullable(),
+    attachmentFileIds: z.array(z.string().uuid()).max(10).default([]),
+    submitNow: z.boolean().default(true),
+  })
+  .superRefine((val, ctx) => {
+    if (val.endDateLocal < val.startDateLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endDateLocal'],
+        message: 'End date must be on or after start date',
+      });
+    }
+    if (
+      val.startDateLocal === val.endDateLocal &&
+      val.startPortion !== 'FULL' &&
+      val.endPortion !== 'FULL' &&
+      val.startPortion !== val.endPortion
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endPortion'],
+        message: 'Single-day half-day leave must share AM or PM portion (or use FULL)',
+      });
+    }
+  });
+
+export const updateLeaveRequestSchema = z
+  .object({
+    leaveTypeId: z.string().uuid().optional(),
+    startDateLocal: isoDateOnlySchema.optional(),
+    endDateLocal: isoDateOnlySchema.optional(),
+    startPortion: leavePortionSchema.optional(),
+    endPortion: leavePortionSchema.optional(),
+    reasonLo: z.string().trim().min(3).max(500).optional(),
+    reasonEn: z.string().trim().min(3).max(500).optional(),
+    delegateEmployeeId: z.string().uuid().optional().nullable(),
+    handoverNotes: z.string().trim().max(1000).optional().nullable(),
+    attachmentFileIds: z.array(z.string().uuid()).max(10).optional(),
+    submitNow: z.boolean().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.startDateLocal && val.endDateLocal && val.endDateLocal < val.startDateLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endDateLocal'],
+        message: 'End date must be on or after start date',
+      });
+    }
+  });
+
+export const leaveDecisionSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT', 'RETURN']),
+  comment: z.string().trim().max(500).optional().nullable(),
+});
+
+export const cancelLeaveRequestSchema = z.object({
+  reason: z.string().trim().min(2).max(400),
+});
+
+export const leaveDashboardQuerySchema = z.object({
+  from: isoDateOnlySchema.optional(),
+  to: isoDateOnlySchema.optional(),
+  year: z.coerce.number().int().min(2020).max(2100).optional(),
+  departmentId: z.string().uuid().optional(),
+  leaveTypeId: z.string().uuid().optional(),
+  status: leaveRequestStatusSchema.optional(),
+  scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
+  search: z.string().trim().max(100).optional(),
+  crossFilterKey: z.string().trim().max(48).optional(),
+  crossFilterValue: z.string().trim().max(64).optional(),
+  sortBy: z
+    .enum(['startDateLocal', 'requestCode', 'totalDays', 'status', 'createdAt'])
+    .default('createdAt'),
+  sortDir: z.enum(['asc', 'desc']).default('desc'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const leaveCalendarQuerySchema = z.object({
+  from: isoDateOnlySchema,
+  to: isoDateOnlySchema,
+  departmentId: z.string().uuid().optional(),
+  leaveTypeId: z.string().uuid().optional(),
+});
+
+export const leaveExportSchema = z.object({
+  format: z.enum(['xlsx', 'pdf']),
+  locale: z.enum(['lo', 'en']).default('lo'),
+  from: isoDateOnlySchema.optional(),
+  to: isoDateOnlySchema.optional(),
+  departmentId: z.string().uuid().optional(),
+  leaveTypeId: z.string().uuid().optional(),
+  status: leaveRequestStatusSchema.optional(),
+  scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
+  search: z.string().trim().max(100).optional(),
+});
+
+export const kpiCycleStatusSchema = z.enum(['DRAFT', 'OPEN', 'REVIEWING', 'CLOSED', 'ARCHIVED']);
+export const employeeKpiReviewStatusSchema = z.enum([
+  'DRAFT',
+  'SELF_SUBMITTED',
+  'MANAGER_REVIEWED',
+  'PENDING_APPROVAL',
+  'COMPLETED',
+  'CANCELLED',
+]);
+export const kpiMetricCategorySchema = z.enum([
+  'OPERATIONAL',
+  'STRATEGIC',
+  'COMPLIANCE',
+  'ATTENDANCE_QUALITY',
+  'DEVELOPMENT',
+]);
+
+export const createKpiCycleSchema = z
+  .object({
+    cycleCode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(32)
+      .regex(/^[A-Z0-9_-]+$/),
+    year: z.coerce.number().int().min(2020).max(2100),
+    nameLo: z.string().trim().min(2).max(200),
+    nameEn: z.string().trim().min(2).max(200),
+    startDateLocal: isoDateOnlySchema,
+    endDateLocal: isoDateOnlySchema,
+    status: kpiCycleStatusSchema.default('OPEN'),
+    departmentId: z.string().uuid().optional().nullable(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.endDateLocal < val.startDateLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endDateLocal'],
+        message: 'KPI cycle end date must be on or after start date',
+      });
+    }
+  });
+
+export const updateKpiCycleSchema = z.object({
+  nameLo: z.string().trim().min(2).max(200).optional(),
+  nameEn: z.string().trim().min(2).max(200).optional(),
+  startDateLocal: isoDateOnlySchema.optional(),
+  endDateLocal: isoDateOnlySchema.optional(),
+  status: kpiCycleStatusSchema.optional(),
+});
+
+export const createKpiMetricTemplateSchema = z.object({
+  cycleId: z.string().uuid(),
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(48)
+    .regex(/^[A-Z0-9_-]+$/),
+  titleLo: z.string().trim().min(2).max(200),
+  titleEn: z.string().trim().min(2).max(200),
+  descriptionLo: z.string().trim().max(500).optional().nullable(),
+  descriptionEn: z.string().trim().max(500).optional().nullable(),
+  category: kpiMetricCategorySchema.default('OPERATIONAL'),
+  weightPct: z.coerce.number().positive().max(100),
+  targetValue: z.coerce.number().min(0).max(1_000_000),
+  unitLabel: z.string().trim().min(1).max(48).default('%'),
+  departmentId: z.string().uuid().optional().nullable(),
+});
+
+export const updateKpiMetricTemplateSchema = createKpiMetricTemplateSchema
+  .omit({ cycleId: true, code: true })
+  .partial();
+
+export const kpiEvaluationItemInputSchema = z.object({
+  templateId: z.string().uuid().optional().nullable(),
+  titleLo: z.string().trim().min(2).max(200),
+  titleEn: z.string().trim().min(2).max(200),
+  category: kpiMetricCategorySchema.default('OPERATIONAL'),
+  weightPct: z.coerce.number().positive().max(100),
+  targetValue: z.coerce.number().min(0).max(1_000_000),
+  unitLabel: z.string().trim().min(1).max(48).default('%'),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
+export const createKpiEvaluationSchema = z
+  .object({
+    cycleId: z.string().uuid(),
+    employeeId: z.string().uuid(),
+    reviewerEmployeeId: z.string().uuid().optional().nullable(),
+    items: z.array(kpiEvaluationItemInputSchema).min(1).max(25).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.items && val.items.length > 0) {
+      const sumWeights = val.items.reduce((acc, item) => acc + item.weightPct, 0);
+      if (sumWeights > 100.01) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['items'],
+          message: 'Total KPI metric weights cannot exceed 100%',
+        });
+      }
+    }
+  });
+
+export const submitKpiSelfAssessmentSchema = z.object({
+  employeeComment: z.string().trim().max(1000).optional().nullable(),
+  submitForReview: z.boolean().default(true),
+  items: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        selfActualValue: z.coerce.number().min(0).max(1_000_000).optional().nullable(),
+        selfScore: z.coerce.number().min(0).max(100),
+        notes: z.string().trim().max(500).optional().nullable(),
+      }),
+    )
+    .min(1),
+});
+
+export const submitKpiManagerReviewSchema = z.object({
+  managerComment: z.string().trim().max(1000).optional().nullable(),
+  hrComment: z.string().trim().max(1000).optional().nullable(),
+  submitForApproval: z.boolean().default(true),
+  items: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        managerActualValue: z.coerce.number().min(0).max(1_000_000).optional().nullable(),
+        managerScore: z.coerce.number().min(0).max(100),
+        notes: z.string().trim().max(500).optional().nullable(),
+      }),
+    )
+    .min(1),
+});
+
+export const kpiDashboardQuerySchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  status: employeeKpiReviewStatusSchema.optional(),
+  scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
+  search: z.string().trim().max(100).optional(),
+  crossFilterKey: z.string().trim().max(48).optional(),
+  crossFilterValue: z.string().trim().max(64).optional(),
+  sortBy: z.enum(['evaluationCode', 'finalTotalScore', 'status', 'createdAt']).default('createdAt'),
+  sortDir: z.enum(['asc', 'desc']).default('desc'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const kpiExportSchema = z.object({
+  format: z.enum(['xlsx', 'pdf']),
+  locale: z.enum(['lo', 'en']).default('lo'),
+  cycleId: z.string().uuid().optional(),
+  departmentId: z.string().uuid().optional(),
+  status: employeeKpiReviewStatusSchema.optional(),
+  scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
+  search: z.string().trim().max(100).optional(),
+});
