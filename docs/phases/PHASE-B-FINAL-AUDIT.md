@@ -4,23 +4,24 @@
 **ອົງກອນ:** ລັດວິສາຫະກິດ ລາວ ໂຮນດິ້ງ ສະເຕດ ເອັນເຕີໄພຣສ໌ (Lao Holding State Enterprise — LHSE)  
 **ວັນທີກວດສອບ:** `2026-12-09` (`Asia/Vientiane`)  
 **ບົດບາດຜູ້ກວດສອບ:** Independent Senior QA, Cybersecurity, Software Architecture & DevSecOps Review  
-**ການຕັດສິນໃຈສຸດທ້າຍ (Final Gate Status):** **`IN PROGRESS — STAGED FOR REMOTE GITHUB CI`** _(ຜ່ານການກວດສອບ Local Quality Gate ແລະ Post-Remediation Regression ຄົບທຸກລາຍການແລ້ວ; Project/Security Owner ອະນຸມັດ A1 ທົດສອບ compatible security overrides + ຮັບຮອງ compensating controls ສຳລັບ major CVEs ແລະ ອະນຸມັດ A2 Commit/Push/PR ເພື່ອ run Remote GitHub Actions ກ່ອນຈະຕັດສິນ `APPROVAL READY`)_
+**ການຕັດສິນໃຈສຸດທ້າຍ (Final Gate Status):** **`APPROVAL READY`** _(ຜ່ານ Local Quality Gate, Post-Remediation Regression, Pre-Commit Safety, PR #1 Quality Gate ແລະ Remote GitHub Actions ຄົບທຸກ workflows (`CI Pipeline`, `Security Gate`, `Playwright E2E Gate`) ແລ້ວ; ພ້ອມສຳລັບ Human PR Review & Gate B Sign-off ກ່ອນ merge ແລະ ເລີ່ມ Phase C — ຫ້າມ merge ຫຼື ເລີ່ມ Phase C ອັດຕະໂນມັດ)_
 
 ---
 
 ## 1. ຂໍ້ມູນ Workspace, Git Repository & GitHub Auth
 
-| ລາຍການ                                                    | ຄ່າທີ່ກວດສອບຕົວຈິງ (Verified Output)                                                                                                                    |     ສະຖານະ      |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------: |
-| **Repository Root (`git rev-parse --show-toplevel`)**     | `C:/M-Office`                                                                                                                                      |    **PASS**     |
-| **Remote URL (`git remote -v`)**                          | `https://github.com/vongchin88888-gif/M-Office.git` (`origin`)                                                                                     |    **PASS**     |
-| **GitHub Active Account (`gh api user --jq .login`)**     | `vongchin88888-gif` (`vongchin88888@gmail.com`)                                                                                                    |    **PASS**     |
-| **GitHub Token Scopes (`gh auth status`)**                | `gist`, `read:org`, `repo`, `workflow` (ອະນຸມັດຜ່ານ `gh auth refresh -h github.com -s workflow` ແລ້ວ)                                                  |    **PASS**     |
-| **Branch ປັດຈຸບັນ (`git branch --show-current`)**            | `feature/phase-b-leave-hr`                                                                                                                         |    **PASS**     |
-| **Pre-Commit Base HEAD SHA (`git rev-parse HEAD`)**       | `19b1728702c219d722950c58afdebc91bccc5123` (`feat(phase-b): implement leave management (M04), HR completion & KPI evaluation (M02)`)               |    **PASS**     |
-| **Phase A Baseline & Main SHA**                           | Phase A: `91c0a3c` (Approved `2026-12-09` ໃນ [PHASE-A-REPORT.md](file:///C:/M-Office/docs/phases/PHASE-A-REPORT.md)) \| Main: `9966a53`            |    **PASS**     |
-| **Pending Working Tree (`git status --porcelain -uall`)** | `57` ລາຍການ (`36` modified tracked files ລວມ `package.json`/`pnpm-lock.yaml`/`docs/SECURITY.md`, `21` untracked Phase B/CI/docs/asset/audit files) | **AUTHORIZED**  |
-| **Pull Request URL**                                      | ຈະເພີ່ມເຕີມໃນພາກ 5 ທັນທີຫຼັງ push ແລະ `gh pr create`                                                                                                      | **IN PROGRESS** |
+| ລາຍການ                                                | ຄ່າທີ່ກວດສອບຕົວຈິງ (Verified Output)                                                                                                           |  ສະຖານະ  |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | :------: |
+| **Repository Root (`git rev-parse --show-toplevel`)** | `C:/M-Office`                                                                                                                             | **PASS** |
+| **Remote URL (`git remote -v`)**                      | `https://github.com/vongchin88888-gif/M-Office.git` (`origin`)                                                                            | **PASS** |
+| **GitHub Active Account (`gh api user --jq .login`)** | `vongchin88888-gif` (`vongchin88888@gmail.com`)                                                                                           | **PASS** |
+| **GitHub Token Scopes (`gh auth status`)**            | `gist`, `read:org`, `repo`, `workflow` (ອະນຸມັດຜ່ານ `gh auth refresh -h github.com -s workflow` ແລ້ວ)                                         | **PASS** |
+| **Branch ປັດຈຸບັນ (`git branch --show-current`)**        | `feature/phase-b-leave-hr`                                                                                                                | **PASS** |
+| **Pre-Commit Base HEAD SHA (`git rev-parse HEAD`)**   | `19b1728702c219d722950c58afdebc91bccc5123` (`feat(phase-b): implement leave management (M04), HR completion & KPI evaluation (M02)`)      | **PASS** |
+| **Verified Code & CI Commit SHAs**                    | Phase B Code: `9ff4d1e6518c9eaaad3244a27709754bb3421779` (`57` reviewed files) \| CI PGDG Fix: `413d069f859724c392709fb2be60c1f09eb99e33` | **PASS** |
+| **Phase A Baseline & Main SHA**                       | Phase A: `91c0a3c` (Approved `2026-12-09` ໃນ [PHASE-A-REPORT.md](file:///C:/M-Office/docs/phases/PHASE-A-REPORT.md)) \| Main: `9966a53`   | **PASS** |
+| **Pre-Commit Safety & Working Tree Review**           | ກວດສອບຄົບ `57` ລາຍການ (`36` modified + `21` untracked), commit ແຍກກຸ່ມ ແລະ push ຂຶ້ນ `origin/feature/phase-b-leave-hr` ສຳເລັດ                   | **PASS** |
+| **Pull Request URL (`OPEN` -> `main`)**               | [PR #1 — feat(hr): complete Phase B leave and HR management](https://github.com/vongchin88888-gif/M-Office/pull/1) (ບໍ່ merge ອັດຕະໂນມັດ)     | **PASS** |
 
 ---
 
@@ -99,10 +100,19 @@
 ## 5. ການກວດສອບ GitHub Actions Workflows & Remote CI
 
 - **ໄຟລ໌ທີກວດສອບ (.github/workflows/):**
-  1. [ci.yml](file:///C:/M-Office/.github/workflows/ci.yml): `permissions: contents: read`, triggers `push` (`main`, `develop`, `feature/**`, `chore/**`) + `pull_request` (`main`, `develop`), Node `22`, `pnpm@10.12.1`, `--frozen-lockfile`, `prisma validate`, `format:check`, `lint`, `typecheck`, `test:unit`, Postgres 16 + Redis 7 services, `migrate:deploy` + `migrate:status` + ກວດ `>= 5` immutable triggers, `2x` `db:seed`, `test:integration`, ແລະ `pnpm build`.
+  1. [ci.yml](file:///C:/M-Office/.github/workflows/ci.yml): `permissions: contents: read`, triggers `push` (`main`, `develop`, `feature/**`, `chore/**`) + `pull_request` (`main`, `develop`), Node `22`, `pnpm@10.12.1`, `--frozen-lockfile`, `prisma validate`, `format:check`, `lint`, `typecheck`, `test:unit`, Postgres 16 + Redis 7 services, PGDG `postgresql-client-16` (`PG_BIN_DIR=/usr/lib/postgresql/16/bin`), `migrate:deploy` + `migrate:status` + ກວດ `>= 5` immutable triggers, `2x` `db:seed`, `test:integration`, ແລະ `pnpm build`.
   2. [security.yml](file:///C:/M-Office/.github/workflows/security.yml): `permissions: contents: read`, `--frozen-lockfile --ignore-scripts`, `pnpm security:scan`, git tracked hygiene regex guard, ແລະ `pnpm audit --prod --audit-level=critical`.
   3. [e2e.yml](file:///C:/M-Office/.github/workflows/e2e.yml): `permissions: contents: read`, `--frozen-lockfile`, Playwright Chromium install, ephemeral `CI_TEST_PASS`, `migrate:deploy`, `db:seed`, `pnpm build`, ລັນ API + Web production bundles ແລະ `playwright test --project=google-chrome`.
-- **ສະຖານະ Remote GitHub CI & PR:** ກຳລັງ Commit, Push `feature/phase-b-leave-hr`, ເປີດ PR (`feat(hr): complete Phase B leave and HR management`) ແລະ ຕິດຕາມຜົນ `gh run list` / `gh pr checks`.
+- **ສະຖານະ Remote GitHub CI & PR (`gh pr checks 1` = ALL PASS ເທິງ commit `413d069f859724c392709fb2be60c1f09eb99e33`):**
+  - **ການວິນິດໄສ & ແກ້ໄຂ Failure ໃນ run ທຳອິດ (`9ff4d1e`):** Job `PostgreSQL Migrations, Triggers, Seed & Integration Tests` (Job `148124661355`) ລົ້ມເຫຼວຢູ່ `POST /api/v1/security/backups/restore-drill` (`security-phase19.spec.ts:714`) ເນື່ອງຈາກ runner `ubuntu-latest` (`Ubuntu 26.04.1 LTS`) ຕິດຕັ້ງ `pg_dump` v17+ ເຊິ່ງສ້າງ `SET transaction_timeout = 0;` ທີ່ `postgres:16-alpine` ປະຕິເສດ. ແກ້ໄຂໃນ `413d069` ໂດຍຕິດຕັ້ງ `postgresql-client-16` ຜ່ານ official PGDG repository ແລະ ຕັ້ງ `PG_BIN_DIR=/usr/lib/postgresql/16/bin`.
+
+| Workflow (`pull_request` on PR #1 / `413d069`)       | Run ID        | ໄລຍະເວລາ |  ສະຖານະ  | Jobs ທີ່ຜ່ານຕົວຈິງ                                                                                                                      |
+| ---------------------------------------------------- | ------------- | -------: | :------: | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **SmartOffice-LHSE CI Pipeline** (`ci.yml`)          | `48253388045` |  `3m15s` | **PASS** | Format/ESLint/Prisma/Typecheck (`59s`), Unit Tests (`36s`), PG Migrations/Triggers/Seed/Integration (`2m9s`), Prod Build (`1m47s`) |
+| **SmartOffice-LHSE Security Gate** (`security.yml`)  | `48253388026` |    `29s` | **PASS** | Secret Scan & Confidential File Hygiene (`26s`), Production Dependency Vulnerability Audit (`17s`)                                 |
+| **SmartOffice-LHSE Playwright E2E Gate** (`e2e.yml`) | `48253388013` |  `2m29s` | **PASS** | Headless Chromium Responsive & Lao E2E (`2m25s`)                                                                                   |
+
+_(ໝາຍເຫດ: Push event runs ສຳລັບ `413d069` — `48253383191`, `48253383093`, `48253383216` — ກໍຜ່ານ `success` ຄົບທັງ 3 workflows; ຫຼັງຈາກ commit ເອກະສານສະບັບນີ້ແມ່ນຈະຕິດຕາມ `gh pr checks 1` ເທິງ HEAD commit ລ່າສຸດຊ້ຳອີກຄັ້ງ)_
 
 ---
 
@@ -129,7 +139,7 @@
 ## 7. RBAC, Migration & Pull Request Target
 
 - **RBAC Verification:** `12` roles (`DEPUTY_DIRECTOR`, `DIRECTOR` ເພີ່ມໃໝ່) ແລະ `100` permissions ທົດສອບແລ້ວ: `IT_ADMIN` ບໍ່ມີສິດ HR confidential/policy, self-approval ຖືກບລັອກ `403`, cross-dept `403`, own-scope anti-IDOR `403`, private file stream `Content-Security-Policy: sandbox`. ([RBAC-MATRIX.md](file:///C:/M-Office/docs/RBAC-MATRIX.md))
-- **Target PR:** `feature/phase-b-leave-hr` -> `main` (`https://github.com/vongchin88888-gif/M-Office`) \| Title: `feat(hr): complete Phase B leave and HR management` (ບໍ່ push ກົງ `main`, ບໍ່ auto-merge).
+- **Target PR:** `feature/phase-b-leave-hr` -> `main` ([PR #1](https://github.com/vongchin88888-gif/M-Office/pull/1)) \| Title: `feat(hr): complete Phase B leave and HR management` \| State: `OPEN` (ບໍ່ push ກົງ `main`, ບໍ່ auto-merge).
 
 ---
 
@@ -138,4 +148,4 @@
 1. **Operational Path Finding (Localhost / Shared Redis Workers):** ລະຫວ່າງການທົດສອບພົບວ່າ ຖ້າ API daemon ເປີດດ້ວຍ `pnpm --filter @moffice/api start` (`cwd = apps/api`) ແລະ ໃຊ້ Redis ດຽວກັບ test runner (`cwd = C:\M-Office`), BullMQ `moffice-reports` worker ຈະຂຽນໄຟລ໌ລົງ `apps/api/.local-storage` ໃນຂະນະທີ່ຜູ້ຮຽກອ່ານຈາກ `C:\M-Office\.local-storage`. **ຂໍ້ແນະນຳ:** ຕັ້ງ `LOCAL_STORAGE_ROOT` ເປັນ absolute path ໃນ `.env` ຫຼື run server ຈາກ workspace root (`node apps/api/dist/main.js`).
 2. **Dependency Security Compensating Controls (Section 4):** ຫຼັງອັບເດດ non-major overrides (`effect@3.22.6`, `unzipper@0.12.5`, dev `ajv@8.20.0`, `webpack@5.113.0`), ເຫຼືອ `5` Prod CVEs (`2 High`: `zod@3`, `deepmerge-ts@7`; `3 Moderate`: `echarts@5`, `uuid@8`, `glob@7`) ແລະ dev-only `vitest`/`tinypool`/`minimatch` — ຮັບຮອງ compensating controls ໂດຍ Security Owner ແລ້ວ ແລະ ວາງແຜນ major sprint ແຍກ.
 3. **Business Policies (`OPEN_QUESTIONS.md`):** ນະໂຍບາຍໂຄຕ້າລາພັກ Global (`isApprovedPolicy=false`) ແລະ ຕົວຄູນຄ່າ OT (`hourlyMultiplier: null`, `PENDING_LHSE_PAYROLL_POLICY`) ຍັງຄົງເປັນ placeholder/advisory ຕາມຫຼັກການບໍ່ສົມມຸດນະໂຍບາຍ LHSE.
-4. **Phase C Readiness:** ຂອບເຂດເຕັກນິກ Phase B ສົມບູນແລ້ວ; ລໍຖ້າ **Remote GitHub Actions CI Pass** ແລະ **Human PR Review / Gate B Sign-off** ກ່ອນ merge ແລະ ເລີ່ມ Phase C (`Budget Management`).
+4. **Phase C Readiness:** ຂອບເຂດເຕັກນິກ Phase B, Local Quality Gate, ແລະ Remote GitHub Actions workflows ຜ່ານສົມບູນ (`APPROVAL READY`); **ລໍຖ້າ Human PR Review / Gate B Approval & merge [PR #1](https://github.com/vongchin88888-gif/M-Office/pull/1)** ກ່ອນເລີ່ມ Phase C (`Budget Management`).
