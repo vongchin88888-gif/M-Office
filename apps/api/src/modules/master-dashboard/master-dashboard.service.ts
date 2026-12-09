@@ -38,6 +38,7 @@ import { AttendanceDeviceService } from '../attendance/attendance-device.service
 import { AttendanceService } from '../attendance/attendance.service';
 import { DocumentsDashboardService } from '../documents/documents-dashboard.service';
 import { HrService } from '../hr/hr.service';
+import { LeaveDashboardService } from '../leave/leave-dashboard.service';
 import { MeetingsDashboardService } from '../meetings/meetings-dashboard.service';
 import { NotificationsService } from '../platform-ui/notifications.service';
 import { SecurityService } from '../security/security.service';
@@ -130,6 +131,7 @@ export class MasterDashboardService {
     @Inject(PrivateStorageService) private readonly storageService: PrivateStorageService,
     @Inject(ExportService) private readonly exportService: ExportService,
     @Inject(HrService) private readonly hrService: HrService,
+    @Inject(LeaveDashboardService) private readonly leaveDashboardService: LeaveDashboardService,
     @Inject(AttendanceService) private readonly attendanceService: AttendanceService,
     @Inject(AttendanceDeviceService)
     private readonly attendanceDeviceService: AttendanceDeviceService,
@@ -633,6 +635,7 @@ export class MasterDashboardService {
       const canDocs = this.hasPerm(auth, 'documents:record:view');
       const canTasks = this.hasPerm(auth, 'tasks:item:view');
       const canApprovals = this.hasPerm(auth, 'approvals:workflow:view');
+      const canLeave = ownOnly || this.hasPerm(auth, 'leave:request:view');
       const canVehicles = ownOnly || this.hasPerm(auth, 'vehicles:fleet:view');
       const canMeetings = this.hasPerm(auth, 'meetings:room:view');
       const canDevices = !ownOnly && this.hasPerm(auth, 'attendance:device:view');
@@ -668,6 +671,7 @@ export class MasterDashboardService {
         devHealthSummary,
         systemHealth,
         personalSnapshot,
+        leaveSummary,
       ] = await Promise.all([
         canHr
           ? this.hrService.getMasterSummaryForDashboard({
@@ -791,6 +795,11 @@ export class MasterDashboardService {
               };
             })()
           : Promise.resolve(null),
+        canLeave
+          ? this.leaveDashboardService
+              .getSummaryForMasterDashboard(auth, period.from, period.to, requestedDeptId)
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       // Formulas (verified zero-denominator safe)
@@ -846,9 +855,9 @@ export class MasterDashboardService {
         }),
         M04: buildAvailabilityMeta({
           moduleCode: 'M04',
-          implemented: false,
-          authorized: true,
-          pendingOpenQuestions: ['OQ-LV-01', 'OQ-LV-02', 'OQ-LV-03', 'OQ-LV-04'],
+          implemented: true,
+          authorized: canLeave || canAttendance || canApprovals,
+          pendingOpenQuestions: [],
         }),
         M05: buildAvailabilityMeta({ moduleCode: 'M05', implemented: true, authorized: canDocs }),
         M06: buildAvailabilityMeta({ moduleCode: 'M06', implemented: true, authorized: canTasks }),
@@ -1002,25 +1011,34 @@ export class MasterDashboardService {
           key: 'approved-leave',
           moduleCode: 'M04',
           labelKey: 'approved-leave',
-          value: attSummary ? attSummary.current.leaveCount : null,
-          secondaryValue: approvalsSummary
-            ? approvalsSummary.workflowCountsByRequestType.LEAVE_REQUEST
-            : null,
+          value: leaveSummary
+            ? Math.max(leaveSummary.approvedRequestsCount, attSummary?.current.leaveCount ?? 0)
+            : attSummary
+              ? attSummary.current.leaveCount
+              : null,
+          secondaryValue:
+            leaveSummary?.pendingLeaveCount ??
+            (approvalsSummary ? approvalsSummary.workflowCountsByRequestType.LEAVE_REQUEST : null),
           secondaryLabelKey: 'workflowRequests',
           unit: 'count',
-          available: Boolean(attSummary),
-          authorized: canAttendance || canApprovals,
-          statusCode: canAttendance || canApprovals ? 'ACTIVE' : 'PERMISSION_RESTRICTED',
-          pendingOpenQuestions: ['OQ-LV-01', 'OQ-LV-02', 'OQ-LV-03', 'OQ-LV-04'],
+          available: Boolean(leaveSummary || attSummary),
+          authorized: canLeave || canAttendance || canApprovals,
+          statusCode:
+            canLeave || canAttendance || canApprovals ? 'ACTIVE' : 'PERMISSION_RESTRICTED',
+          pendingOpenQuestions: [],
           comparison: attSummary
             ? cmp(attSummary.current.leaveCount, attSummary.previous.leaveCount)
             : null,
           formula: null,
-          drillDownRoute: canAttendance
+          drillDownRoute: canLeave
             ? ownOnly
               ? '/ess/leave'
-              : '/attendance?status=LEAVE'
-            : null,
+              : '/leave'
+            : canAttendance
+              ? ownOnly
+                ? '/ess/attendance'
+                : '/attendance?status=LEAVE'
+              : null,
           crossFilterKey: 'status',
           crossFilterValue: 'LEAVE',
         },
@@ -1194,6 +1212,7 @@ export class MasterDashboardService {
       const empCountByDept = hrSummary?.employeeCountByDept ?? {};
 
       const leaveBuckets = [
+        ...(leaveSummary?.buckets ?? []),
         {
           key: 'ATTENDANCE_LEAVE',
           labelLo: 'ບັນທຶກລາພັກປະຈຳວັນ (M03)',
@@ -1424,13 +1443,14 @@ export class MasterDashboardService {
             },
             leaveDistribution: {
               meta: buildMeta({
-                implemented: false,
-                authorized: canAttendance || canApprovals,
-                pendingOpenQuestions: ['OQ-LV-01', 'OQ-LV-02', 'OQ-LV-03', 'OQ-LV-04'],
+                implemented: true,
+                authorized: canLeave || canAttendance || canApprovals,
+                pendingOpenQuestions: [],
               }),
               fromAttendanceDaysCount: attSummary?.leaveDailyCount ?? 0,
               fromWorkflowRequestsCount:
                 approvalsSummary?.workflowCountsByRequestType.LEAVE_REQUEST ?? 0,
+              fromLeaveRequestsCount: leaveSummary?.approvedRequestsCount ?? 0,
               buckets: leaveBuckets,
             },
             taskProgress: {

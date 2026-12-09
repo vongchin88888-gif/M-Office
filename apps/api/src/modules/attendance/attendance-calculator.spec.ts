@@ -336,4 +336,117 @@ describe('Attendance Calculator Engine (Phase 06)', () => {
     expect(correctedCheckout.isCorrected).toBe(true);
     expect(correctedCheckout.workedMinutes).toBe(480);
   });
+
+  it('evaluates AM partial-day approved leave without marking morning absence and computes PM punches cleanly', () => {
+    const workDateStr = '2026-11-26';
+    // Only worked afternoon (13:05 - 17:00) on approved AM leave -> PRESENT, lateMinutes = 0 (within grace from 13:00)
+    const amLeaveWithPmWork = calculateDailyAttendance({
+      workDateStr,
+      employeeId: 'emp-1',
+      employeeDepartmentId: 'dept-1',
+      schedule: sampleSchedule,
+      shift: sampleDayShift,
+      windowPunches: [
+        { punchTimeUtc: vientianeLocalToUtc(workDateStr, '13:05'), punchType: 'CHECK_IN' },
+        { punchTimeUtc: vientianeLocalToUtc(workDateStr, '17:00'), punchType: 'CHECK_OUT' },
+      ],
+      holidays: [],
+      approvedLeave: {
+        employeeId: 'emp-1',
+        leaveDate: workDateStr,
+        leaveTypeCode: 'ANNUAL',
+        leaveTypeNameLo: 'ລາພັກປະຈຳປີ',
+        leaveTypeNameEn: 'Annual Leave',
+        portion: 'AM',
+        sourceReferenceId: 'lr-am-1',
+      },
+      approvedCorrections: [],
+      nowUtc: vientianeLocalToUtc(workDateStr, '22:00'),
+    });
+    expect(amLeaveWithPmWork.hasApprovedLeave).toBe(true);
+    expect(amLeaveWithPmWork.status).toBe('PRESENT');
+    expect(amLeaveWithPmWork.lateMinutes).toBe(0);
+    expect(amLeaveWithPmWork.workedMinutes).toBe(235);
+
+    // During approved AM leave period (at 10:35 past regular 10:30 cutoff) -> remains LEAVE, NOT ABSENT
+    const amLeaveAtMorningCutoff = calculateDailyAttendance({
+      workDateStr,
+      employeeId: 'emp-1',
+      employeeDepartmentId: 'dept-1',
+      schedule: sampleSchedule,
+      shift: sampleDayShift,
+      windowPunches: [],
+      holidays: [],
+      approvedLeave: {
+        employeeId: 'emp-1',
+        leaveDate: workDateStr,
+        leaveTypeCode: 'ANNUAL',
+        leaveTypeNameLo: 'ລາພັກປະຈຳປີ',
+        leaveTypeNameEn: 'Annual Leave',
+        portion: 'AM',
+        sourceReferenceId: 'lr-am-2',
+      },
+      approvedCorrections: [],
+      nowUtc: vientianeLocalToUtc(workDateStr, '10:35'),
+    });
+    expect(amLeaveAtMorningCutoff.status).toBe('LEAVE');
+    expect(amLeaveAtMorningCutoff.hasApprovedLeave).toBe(true);
+    expect(amLeaveAtMorningCutoff.regularMinutes).toBe(240);
+
+    // Past afternoon shift end (22:00) with zero PM punches -> missed unexcused PM half-day
+    const amLeaveMissedPm = calculateDailyAttendance({
+      workDateStr,
+      employeeId: 'emp-1',
+      employeeDepartmentId: 'dept-1',
+      schedule: sampleSchedule,
+      shift: sampleDayShift,
+      windowPunches: [],
+      holidays: [],
+      approvedLeave: {
+        employeeId: 'emp-1',
+        leaveDate: workDateStr,
+        leaveTypeCode: 'ANNUAL',
+        leaveTypeNameLo: 'ລາພັກປະຈຳປີ',
+        leaveTypeNameEn: 'Annual Leave',
+        portion: 'AM',
+        sourceReferenceId: 'lr-am-2',
+      },
+      approvedCorrections: [],
+      nowUtc: vientianeLocalToUtc(workDateStr, '22:00'),
+    });
+    expect(amLeaveMissedPm.status).toBe('ABSENT');
+    expect(amLeaveMissedPm.regularMinutes).toBe(240);
+  });
+
+  it('evaluates PM partial-day approved leave strictly for morning shift punches', () => {
+    const workDateStr = '2026-11-26';
+    // Worked morning 08:20 - 12:00 on PM leave -> LATE by 20m, earlyLeaveMinutes = 0
+    const pmLeaveMorningLate = calculateDailyAttendance({
+      workDateStr,
+      employeeId: 'emp-1',
+      employeeDepartmentId: 'dept-1',
+      schedule: sampleSchedule,
+      shift: sampleDayShift,
+      windowPunches: [
+        { punchTimeUtc: vientianeLocalToUtc(workDateStr, '08:20'), punchType: 'CHECK_IN' },
+        { punchTimeUtc: vientianeLocalToUtc(workDateStr, '12:00'), punchType: 'CHECK_OUT' },
+      ],
+      holidays: [],
+      approvedLeave: {
+        employeeId: 'emp-1',
+        leaveDate: workDateStr,
+        leaveTypeCode: 'ANNUAL',
+        leaveTypeNameLo: 'ລາພັກປະຈຳປີ',
+        leaveTypeNameEn: 'Annual Leave',
+        portion: 'PM',
+        sourceReferenceId: 'lr-pm-1',
+      },
+      approvedCorrections: [],
+      nowUtc: vientianeLocalToUtc(workDateStr, '22:00'),
+    });
+    expect(pmLeaveMorningLate.hasApprovedLeave).toBe(true);
+    expect(pmLeaveMorningLate.status).toBe('LATE');
+    expect(pmLeaveMorningLate.lateMinutes).toBe(20);
+    expect(pmLeaveMorningLate.earlyLeaveMinutes).toBe(0);
+  });
 });

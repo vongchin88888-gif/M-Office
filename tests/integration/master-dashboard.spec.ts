@@ -549,10 +549,10 @@ describe('Phase 17 Enterprise Master Dashboard (M01): Variants, Anti-Disclosure,
       expect(pJson.period.previousFrom <= pJson.period.previousTo).toBe(true);
     }
 
-    // Honest availability of unimplemented modules M04/M08 vs active M09
-    expect(d1.moduleAvailability.M04.implemented).toBe(false);
-    expect(d1.moduleAvailability.M04.statusCode).toBe('AWAITING_DOMAIN_PHASE');
-    expect(d1.moduleAvailability.M04.pendingOpenQuestions).toContain('OQ-LV-01');
+    // Honest availability of unimplemented modules M08 vs active M04/M09
+    expect(d1.moduleAvailability.M04.implemented).toBe(true);
+    expect(d1.moduleAvailability.M04.statusCode).toBe('ACTIVE');
+    expect(d1.moduleAvailability.M04.pendingOpenQuestions).toEqual([]);
     expect(d1.moduleAvailability.M08.implemented).toBe(false);
     expect(d1.moduleAvailability.M08.pendingOpenQuestions).toEqual(['OQ-AST-01']);
     expect(d1.moduleAvailability.M09.implemented).toBe(true);

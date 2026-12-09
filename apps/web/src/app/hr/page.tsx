@@ -33,6 +33,7 @@ import {
   UserPlus,
   Users,
   UserX,
+  Award,
 } from 'lucide-react';
 import { useAppContext } from '@/components/app-context';
 import { AppShell } from '@/components/app-shell';
@@ -351,6 +352,14 @@ function HrDashboardInner() {
                 <span className="hidden sm:inline">{t.hr.navDepartments}</span>
               </Button>
             </Link>
+            {hasPermission('hr:kpi:view') ? (
+              <Link href="/hr/kpi">
+                <Button variant="outline" size="sm">
+                  <Award className="h-4 w-4 text-[#0EA5E9]" />
+                  <span className="hidden sm:inline">{t.nav.hrKpi}</span>
+                </Button>
+              </Link>
+            ) : null}
             {hasPermission('hr:import:manage') ? (
               <Link href="/hr/import">
                 <Button variant="outline" size="sm">

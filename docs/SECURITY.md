@@ -20,15 +20,16 @@
 
 Every permission assignment carries an explicit **Data Scope** evaluated server-side inside Prisma query builders via `ScopeFilterService`:
 
-| Scope Level | Enforcement Rule |
-| --- | --- |
-| `GLOBAL` | Organization-wide access across all active departments (`DEPT_01`–`DEPT_05` and future units). |
-| `DEPARTMENT` | Department-only access restricted strictly to `record.departmentId IN user.assignedDepartmentIds`. |
-| `ASSIGNED` | Assigned records access restricted to records assigned to or directly supervised by the caller (`managerId === currentUser.employeeId`) plus `OWN`. |
-| `OWN` | Own records access restricted to `record.employeeId === currentUser.employeeId` or `record.userId === currentUser.userId`. |
+| Scope Level  | Enforcement Rule                                                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GLOBAL`     | Organization-wide access across all active departments (`DEPT_01`–`DEPT_05` and future units).                                                      |
+| `DEPARTMENT` | Department-only access restricted strictly to `record.departmentId IN user.assignedDepartmentIds`.                                                  |
+| `ASSIGNED`   | Assigned records access restricted to records assigned to or directly supervised by the caller (`managerId === currentUser.employeeId`) plus `OWN`. |
+| `OWN`        | Own records access restricted to `record.employeeId === currentUser.employeeId` or `record.userId === currentUser.userId`.                          |
 
 ### Additional Orthogonal Access Controls
-1. **HR PII Field Masking (`M02`):** Sensitive fields (`nationalIdEnc`/`nationalIdMasked`, `dateOfBirth`, `personalPhone`, home addresses, `salaryGradeNote`, `employee_contacts`, and confidential `employee_documents`) are stripped/masked across employee reads, Global Search, and `.xlsx`/`.pdf` exports unless the caller holds `hr:pii:read` or is viewing their own `OWN` employee record. *(Implemented Phase 05)*
+
+1. **HR PII Field Masking (`M02`):** Sensitive fields (`nationalIdEnc`/`nationalIdMasked`, `dateOfBirth`, `personalPhone`, home addresses, `salaryGradeNote`, `employee_contacts`, and confidential `employee_documents`) are stripped/masked across employee reads, Global Search, and `.xlsx`/`.pdf` exports unless the caller holds `hr:pii:read` or is viewing their own `OWN` employee record. _(Implemented Phase 05)_
 2. **Document Confidentiality Clearance (`M05`):**
    - `PUBLIC`: All active employees.
    - `INTERNAL`: All active employees unless restricted by department routing.
@@ -43,25 +44,25 @@ Every permission assignment carries an explicit **Data Scope** evaluated server-
 
 Legend: `G` = Global, `D` = Department, `T` = Team Direct, `O` = Own, `R` = Read, `W` = Write/Create/Update, `A` = Approve/Act, `X` = Export, `-` = Denied.
 
-| Module | `SUPER_ADMIN` | `EXECUTIVE` | `DEPT_HEAD` | `UNIT_LEAD` | `HR_ADMIN` | `DOC_CONTROLLER` | `FLEET_ASSET` | `AUDITOR` | `EMPLOYEE` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **M01 Master Dashboard** | `G:R/X` | `G:R/X` | `D:R/X` | `T:R` | `G:R(HR)` | `G:R(Doc)` | `G:R(Ops)` | `G:R(Audit)` | `-` (Uses `M12`) |
-| **M02 Human Resources** | `G:R(Meta)` | `G:R/X` | `D:R/X` | `T:R` | `G:R/W/X+PII` | `-` | `-` | `G:R(Meta)` | `O:R(Via M12)` |
-| **M03 Attendance** | `G:R/W(Dev)` | `G:R/X` | `D:R/A/X` | `T:R/A` | `G:R/W/X` | `-` | `-` | `G:R` | `O:R/W(Corr)` |
-| **M04 Leave** | `-` | `G:R/A/X` | `D:R/A/X` | `T:R/A` | `G:R/W/X` | `-` | `-` | `G:R` | `O:R/W` |
-| **M05 Documents** | `-` | `G:R/A/X` | `D:R/W/A/X` | `T:R/W` | `D:R/W` | `G:R/W/X` | `D:R` | `G:R(Meta)` | `O/Routed:R/W` |
-| **M06 Tasks & Projects** | `O:R/W` | `G:R/W/X` | `D:R/W/X` | `T:R/W` | `D:R/W` | `D:R/W` | `D:R/W` | `G:R` | `O:R/W` |
-| **M07 Approval Center** | `G:R/W(Flow)` | `G:R/A/X` | `D:R/A/X` | `T:R/A` | `G:R/A(HR)` | `D:R/A(Doc)` | `G:R/A(Ops)` | `G:R` | `O:R(Submitted)` |
-| **M08 Assets** | `G:R/W` | `G:R/X` | `D:R/X` | `T:R` | `D:R` | `D:R` | `G:R/W/X` | `G:R` | `O:R(Custody)` |
-| **M09 Vehicles** | `-` | `G:R/A/X` | `D:R/A/X` | `T:R/W` | `O:R/W` | `O:R/W` | `G:R/W/A/X` | `G:R` | `O:R/W(Req)` |
-| **M10 Meetings & Rooms** | `G:R/W(Room)` | `G:R/A/X` | `D:R/W/A` | `T:R/W` | `O:R/W` | `O:R/W` | `G:R/W/A/X` | `G:R` | `O:R/W` |
-| **M11 Announcements** | `G:R/W/X` | `G:R/W/X` | `D:R/W` | `O:R` | `G:R/W/X` | `G:R/W/X` | `O:R` | `G:R` | `O:R/Ack` |
-| **M12 Self-Service (ESS)** | `O:R/W` | `O:R/W` | `O:R/W` | `O:R/W` | `O:R/W` | `O:R/W` | `O:R/W` | `O:R/W` | `O:R/W/X` |
-| **M13 Reports** | `G:R(Tech)` | `G:R/X` | `D:R/X` | `T:R` | `G:R/X(HR)` | `G:R/X(Doc)` | `G:R/X(Ops)` | `G:R/X` | `O:R/X(Self)` |
-| **M14 Security & Audit** | `G:R/W(Sess)` | `G:R(Summary)` | `-` | `-` | `-` | `-` | `-` | `G:R/X` | `-` |
-| **M15 System Admin** | `G:R/W/X` | `G:R` | `-` | `-` | `G:R(Org)` | `-` | `-` | `G:R` | `-` |
+| Module                     | `SUPER_ADMIN` | `EXECUTIVE`    | `DEPT_HEAD` | `UNIT_LEAD` | `HR_ADMIN`    | `DOC_CONTROLLER` | `FLEET_ASSET` | `AUDITOR`    | `EMPLOYEE`       |
+| -------------------------- | ------------- | -------------- | ----------- | ----------- | ------------- | ---------------- | ------------- | ------------ | ---------------- |
+| **M01 Master Dashboard**   | `G:R/X`       | `G:R/X`        | `D:R/X`     | `T:R`       | `G:R(HR)`     | `G:R(Doc)`       | `G:R(Ops)`    | `G:R(Audit)` | `-` (Uses `M12`) |
+| **M02 Human Resources**    | `G:R(Meta)`   | `G:R/X`        | `D:R/X`     | `T:R`       | `G:R/W/X+PII` | `-`              | `-`           | `G:R(Meta)`  | `O:R(Via M12)`   |
+| **M03 Attendance**         | `G:R/W(Dev)`  | `G:R/X`        | `D:R/A/X`   | `T:R/A`     | `G:R/W/X`     | `-`              | `-`           | `G:R`        | `O:R/W(Corr)`    |
+| **M04 Leave**              | `-`           | `G:R/A/X`      | `D:R/A/X`   | `T:R/A`     | `G:R/W/X`     | `-`              | `-`           | `G:R`        | `O:R/W`          |
+| **M05 Documents**          | `-`           | `G:R/A/X`      | `D:R/W/A/X` | `T:R/W`     | `D:R/W`       | `G:R/W/X`        | `D:R`         | `G:R(Meta)`  | `O/Routed:R/W`   |
+| **M06 Tasks & Projects**   | `O:R/W`       | `G:R/W/X`      | `D:R/W/X`   | `T:R/W`     | `D:R/W`       | `D:R/W`          | `D:R/W`       | `G:R`        | `O:R/W`          |
+| **M07 Approval Center**    | `G:R/W(Flow)` | `G:R/A/X`      | `D:R/A/X`   | `T:R/A`     | `G:R/A(HR)`   | `D:R/A(Doc)`     | `G:R/A(Ops)`  | `G:R`        | `O:R(Submitted)` |
+| **M08 Assets**             | `G:R/W`       | `G:R/X`        | `D:R/X`     | `T:R`       | `D:R`         | `D:R`            | `G:R/W/X`     | `G:R`        | `O:R(Custody)`   |
+| **M09 Vehicles**           | `-`           | `G:R/A/X`      | `D:R/A/X`   | `T:R/W`     | `O:R/W`       | `O:R/W`          | `G:R/W/A/X`   | `G:R`        | `O:R/W(Req)`     |
+| **M10 Meetings & Rooms**   | `G:R/W(Room)` | `G:R/A/X`      | `D:R/W/A`   | `T:R/W`     | `O:R/W`       | `O:R/W`          | `G:R/W/A/X`   | `G:R`        | `O:R/W`          |
+| **M11 Announcements**      | `G:R/W/X`     | `G:R/W/X`      | `D:R/W`     | `O:R`       | `G:R/W/X`     | `G:R/W/X`        | `O:R`         | `G:R`        | `O:R/Ack`        |
+| **M12 Self-Service (ESS)** | `O:R/W`       | `O:R/W`        | `O:R/W`     | `O:R/W`     | `O:R/W`       | `O:R/W`          | `O:R/W`       | `O:R/W`      | `O:R/W/X`        |
+| **M13 Reports**            | `G:R(Tech)`   | `G:R/X`        | `D:R/X`     | `T:R`       | `G:R/X(HR)`   | `G:R/X(Doc)`     | `G:R/X(Ops)`  | `G:R/X`      | `O:R/X(Self)`    |
+| **M14 Security & Audit**   | `G:R/W(Sess)` | `G:R(Summary)` | `-`         | `-`         | `-`           | `-`              | `-`           | `G:R/X`      | `-`              |
+| **M15 System Admin**       | `G:R/W/X`     | `G:R`          | `-`         | `-`         | `G:R(Org)`    | `-`              | `-`           | `G:R`        | `-`              |
 
-*Note: Exact permission strings follow `<module>:<resource>:<action>` (e.g., `attendance:device:sync`, `documents:secret:read`, `admin:role:write`) and remain editable in `M15` (`OQ-APR-01`, `OQ-HR-02`).*
+_Note: Exact permission strings follow `<module>:<resource>:<action>` (e.g., `attendance:device:sync`, `documents:secret:read`, `admin:role:write`) and remain editable in `M15` (`OQ-APR-01`, `OQ-HR-02`)._
 
 ---
 
@@ -75,14 +76,14 @@ Legend: `G` = Global, `D` = Department, `T` = Team Direct, `O` = Own, `R` = Read
 
 ## 5. STRIDE Security Threat Model
 
-| Threat Category | Concrete M-Office Vector | Mitigation Controls |
-| --- | --- | --- |
-| **Spoofing** | Forged ZKTeco K50 punch payload or stolen session token | Device IP allowlist + secret/token check on ADMS; short-lived JWT + rotating `HttpOnly` refresh cookie + reuse detection + optional TOTP MFA. |
-| **Tampering** | Modifying attendance records, approval outcomes, or audit logs | Append-only DB triggers/privileges on `audit_logs` & `attendance_raw_logs`; ACID transactions for approvals with signature hashes; DTO strict field whitelisting. |
-| **Repudiation** | Approver denying a document/leave decision or admin denying RBAC change | Immutable `audit_logs` + `approval_step_actions` capturing `actor_user_id`, `delegated_from_id`, IP, correlation ID, and UTC timestamp; `export_logs` for every `.xlsx`/`.pdf` download. |
-| **Information Disclosure** | Cross-department IDOR on HR PII, `SECRET` documents, or private S3 URLs | Mandatory `ScopeFilterService` on all queries/dashboards/exports; confidentiality tier ACLs; masked PII columns; private S3 bucket with `<= 300s` signed URLs; no secrets in logs. |
-| **Denial of Service** | Heavy `.xlsx`/`.pdf` export flood, ZKTeco retry storm, or brute-force login | Redis per-IP/per-user rate limiting; BullMQ concurrency limits & distributed locks; indexed server-side dashboard queries + Redis cache; Nginx upload size limits. |
-| **Elevation of Privilege** | `EMPLOYEE` hitting `M15` admin endpoints or `DEPT_HEAD` exporting `GLOBAL` HR data | Global NestJS `JwtAuthGuard` + `RbacGuard` (deny-by-default on missing `@RequirePermission` decorator) + separation of duties between `SUPER_ADMIN` and `AUDITOR`. |
+| Threat Category            | Concrete M-Office Vector                                                           | Mitigation Controls                                                                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Spoofing**               | Forged ZKTeco K50 punch payload or stolen session token                            | Device IP allowlist + secret/token check on ADMS; short-lived JWT + rotating `HttpOnly` refresh cookie + reuse detection + optional TOTP MFA.                                            |
+| **Tampering**              | Modifying attendance records, approval outcomes, or audit logs                     | Append-only DB triggers/privileges on `audit_logs` & `attendance_raw_logs`; ACID transactions for approvals with signature hashes; DTO strict field whitelisting.                        |
+| **Repudiation**            | Approver denying a document/leave decision or admin denying RBAC change            | Immutable `audit_logs` + `approval_step_actions` capturing `actor_user_id`, `delegated_from_id`, IP, correlation ID, and UTC timestamp; `export_logs` for every `.xlsx`/`.pdf` download. |
+| **Information Disclosure** | Cross-department IDOR on HR PII, `SECRET` documents, or private S3 URLs            | Mandatory `ScopeFilterService` on all queries/dashboards/exports; confidentiality tier ACLs; masked PII columns; private S3 bucket with `<= 300s` signed URLs; no secrets in logs.       |
+| **Denial of Service**      | Heavy `.xlsx`/`.pdf` export flood, ZKTeco retry storm, or brute-force login        | Redis per-IP/per-user rate limiting; BullMQ concurrency limits & distributed locks; indexed server-side dashboard queries + Redis cache; Nginx upload size limits.                       |
+| **Elevation of Privilege** | `EMPLOYEE` hitting `M15` admin endpoints or `DEPT_HEAD` exporting `GLOBAL` HR data | Global NestJS `JwtAuthGuard` + `RbacGuard` (deny-by-default on missing `@RequirePermission` decorator) + separation of duties between `SUPER_ADMIN` and `AUDITOR`.                       |
 
 ---
 
@@ -116,16 +117,17 @@ Legend: `G` = Global, `D` = Department, `T` = Team Direct, `O` = Own, `R` = Read
 ### 7.2 Secret Scan & Dependency Vulnerability (`pnpm audit`) Summary
 
 - **Secret Scan (`pnpm security:scan` -> `scripts/secret-scan.mjs`):** `0` leaked credentials or high-risk key patterns detected across workspace source files.
-- **CVE Remediation (`pnpm.overrides` in `package.json`):** Applied non-breaking overrides for `lodash >=4.18.1`, `postcss >=8.5.23`, `cross-spawn >=7.1.0`, `picomatch >=4.0.4`, and `glob >=11.1.0`, reducing advisories from `11 -> 5` (`--prod`, `0 critical`) and `25 -> 15` (all workspaces).
-- **Remaining Unpatched Advisories & Compensating Controls (5 Prod / 10 Dev-Only):**
+- **CVE Remediation (`pnpm.overrides` in `package.json`):** Applied authorized non-major security overrides for `lodash >=4.18.1`, `postcss >=8.5.23`, `cross-spawn >=7.1.0`, `picomatch >=4.0.4`, `glob@>=11.0.0 <11.1.0`, `effect@<=3.22.0` (`3.22.6`), `unzipper@<=0.12.3` (`0.12.5`), `ajv@>=7.0.0-alpha.0 <8.18.0` (`8.20.0`), and `webpack@>=5.49.0 <=5.104.0` (`5.113.0`), eliminating `effect` (High), `unzipper` Zip Slip (High), `ajv` v8 (Moderate dev), and `webpack` (Low dev) advisories and reducing remaining advisories to **`5` Prod (`0 Critical / 2 High / 3 Moderate`)** and **`12` Total (`2 Critical Dev-Only / 2 High / 8 Moderate / 0 Low`)**.
+- **Remaining Unpatched Major-Upgrade Advisories & Compensating Controls:**
 
-| Scope | Package (Advisories / Severity) | Dependency Path | Compensating Control / Risk Handling |
-| --- | --- | --- | --- |
-| **Prod** | `zod <4.6.6` (`1243066`, **High**) | `apps__api>zod` (`v3.25.76`) | Global payload caps, Nest `ValidationPipe`, explicit `.max()` array/string bounds on schemas; Zod v4 upgrade deferred as major breaking change. |
-| **Prod** | `uuid <11.1.1` (`1119441`, **Moderate**) | `apps__api>exceljs>uuid` | Only affected if passing untrusted external byte buffers to `uuid v3/v5/v6`; `exceljs` uses standard UUIDs internally, platform IDs use `node:crypto`. |
-| **Prod** | `echarts <6.1.0` (`1122144`, **Moderate**) | `apps__web>echarts` (`v5.6.0`) | Chart configurations use strictly typed numeric/enum series options with zero user-supplied raw HTML tooltip formatters; ECharts 6 upgrade deferred. |
-| **Prod** | `deepmerge-ts <8.0.0` (`1145093`, **High**) & `effect <=3.22.0` (`1248071`, **High**) | `@prisma/client>prisma>@prisma/config` | Build/CLI configuration dependency only; never invoked with untrusted end-user JSON at runtime API boundaries. |
-| **Dev-Only** | `tinypool <2.1.2` + `@vitest/mocker` (**Critical** `vitest 3.x`), `ajv`, `minimatch`, `glob` (`@nestjs/cli`, `typescript-eslint`, `vitest`) | `devDependencies` only | Excluded from production runtime images; upgrading `vitest 4` / `@nestjs/cli` / ESLint major chains scheduled as dedicated major tooling upgrade. |
+| Scope        | Package (Advisories / Severity)                                                                                        | Dependency Path                                   | Compensating Control / Risk Handling                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Prod**     | `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5` / `CVE-2023-54404`, **High**)                                                      | `apps__api>zod` (`v3.25.76`)                      | Global payload caps, Nest `ValidationPipe`, explicit `.max()` array/string bounds on schemas; Zod v4 upgrade deferred as major breaking sprint.        |
+| **Prod**     | `deepmerge-ts <8.0.0` (`GHSA-ggr8-5vv4-36mx` / `CVE-2026-40345`, **High**)                                             | `@prisma/client>prisma>@prisma/config` (`v7.1.5`) | Build/CLI configuration dependency only; never invoked with untrusted end-user JSON at runtime API boundaries.                                         |
+| **Prod**     | `echarts <6.1.0` (`GHSA-fgmj-fm8m-jvvx` / `CVE-2026-45249`, **Moderate**)                                              | `apps__web>echarts` (`v5.6.0`)                    | Chart configurations use strictly typed numeric/enum series options with zero user-supplied raw HTML tooltip formatters; ECharts 6 upgrade deferred.   |
+| **Prod**     | `uuid <11.1.1` (`GHSA-w5hq-g745-h8pq` / `CVE-2026-41907`, **Moderate**)                                                | `apps__api>exceljs>uuid` (`v8.3.2`)               | Only affected if passing untrusted external byte buffers to `uuid v3/v5/v6`; `exceljs` uses standard UUIDs internally, platform IDs use `node:crypto`. |
+| **Prod**     | `glob <=14.0.5` (`GHSA-c6wh-w8c3-cv3g` / `CVE-2026-144291`, **Moderate**)                                              | `apps__api>exceljs>archiver>...>glob` (`v7.2.3`)  | `exceljs` never invokes `archiver.glob()` with user-supplied paths or brace patterns; v7->v14 major jump incompatible with `archiver@5`.               |
+| **Dev-Only** | `tinypool <2.1.2`, `vitest`/`@vitest/mocker` (`3.2.7`, **Critical**/**Moderate**), `minimatch` (`9.0.9`, **Moderate**) | `devDependencies` only                            | Excluded from production runtime images; upgrading `vitest 4` / `typescript-eslint` major chains scheduled as dedicated major tooling upgrade.         |
 
 ### 7.3 Encrypted Backups & Restore Verification Governance
 

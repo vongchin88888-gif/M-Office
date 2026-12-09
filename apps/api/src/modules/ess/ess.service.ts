@@ -54,6 +54,8 @@ import type {
 import { AttendanceService } from '../attendance/attendance.service';
 import { DocumentsDashboardService } from '../documents/documents-dashboard.service';
 import { HrService } from '../hr/hr.service';
+import { LeaveDashboardService } from '../leave/leave-dashboard.service';
+import { LeaveService } from '../leave/leave.service';
 import { MeetingsDashboardService } from '../meetings/meetings-dashboard.service';
 import { NotificationsService } from '../platform-ui/notifications.service';
 import { TasksDashboardService } from '../tasks/tasks-dashboard.service';
@@ -92,6 +94,8 @@ export class EssService implements OnModuleInit {
     @Inject(SseService) private readonly sseService: SseService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(HrService) private readonly hrService: HrService,
+    @Inject(LeaveService) private readonly leaveService: LeaveService,
+    @Inject(LeaveDashboardService) private readonly leaveDashboard: LeaveDashboardService,
     @Inject(AttendanceService) private readonly attendanceService: AttendanceService,
     @Inject(TasksDashboardService) private readonly tasksDashboard: TasksDashboardService,
     @Inject(DocumentsDashboardService)
@@ -290,6 +294,8 @@ export class EssService implements OnModuleInit {
         approvalsSummary,
         notifs,
         profileChangeRows,
+        myLeaveBalances,
+        myLeaveDash,
       ] = await Promise.all([
         auth.employeeId
           ? this.hrService.getOwnEmployeeProfileForEss(auth).catch(() => null)
@@ -318,6 +324,15 @@ export class EssService implements OnModuleInit {
           take: 30,
           include: PROFILE_REQUEST_INCLUDE,
         }),
+        auth.employeeId
+          ? this.leaveService.listBalances(auth, { employeeId: auth.employeeId }).catch(() => [])
+          : Promise.resolve([]),
+        auth.employeeId
+          ? this.leaveDashboard
+              .getDashboard(auth, { scopeView: 'MY', page: 1, pageSize: 10 })
+              .then((res) => res.payload.requests.items)
+              .catch(() => [])
+          : Promise.resolve([]),
       ]);
 
       const profileChangeDtos = profileChangeRows.map((r) => this.toProfileRequestDto(r));
@@ -526,9 +541,14 @@ export class EssService implements OnModuleInit {
         },
         leaveIntegration: {
           readiness: buildEssModuleReadiness('M04'),
-          takenLeaveDaysInPeriod: attSnapshot.recentLeaveDays.length,
+          takenLeaveDaysInPeriod:
+            myLeaveDash
+              .filter((r) => r.status === 'APPROVED')
+              .reduce((acc, r) => acc + r.totalDays, 0) || attSnapshot.recentLeaveDays.length,
           recentLeaveDays: attSnapshot.recentLeaveDays,
           workflowLeaveRequests: filterWorkflowByType('LEAVE_REQUEST'),
+          balances: myLeaveBalances,
+          recentRequests: myLeaveDash,
         },
         assetsIntegration: {
           readiness: buildEssModuleReadiness('M08'),

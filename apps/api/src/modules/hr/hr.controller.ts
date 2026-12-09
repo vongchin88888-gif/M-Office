@@ -23,6 +23,7 @@ import {
   type RequestWithAuth,
 } from '../../platform/security/auth.decorators';
 import { HrImportService } from './hr-import.service';
+import { HrKpiService } from './hr-kpi.service';
 import { HrOrgService } from './hr-org.service';
 import { HrService } from './hr.service';
 
@@ -34,6 +35,7 @@ export class HrController {
     @Inject(HrService) private readonly hrService: HrService,
     @Inject(HrOrgService) private readonly hrOrgService: HrOrgService,
     @Inject(HrImportService) private readonly hrImportService: HrImportService,
+    @Inject(HrKpiService) private readonly hrKpiService: HrKpiService,
   ) {}
 
   private meta(req: RequestWithAuth, extra: Record<string, unknown> = {}) {
@@ -398,6 +400,188 @@ export class HrController {
   @ApiOperation({ summary: 'Build hierarchical department & reporting manager org chart tree' })
   async getOrgChart(@CurrentUser() auth: AuthContext, @Req() req: RequestWithAuth) {
     const data = await this.hrOrgService.getOrgChart(auth);
+    return { data, meta: this.meta(req) };
+  }
+
+  // ============================================================================
+  // Phase B: HR Performance & KPI Evaluation (M02)
+  // ============================================================================
+
+  @Get('kpi/dashboard')
+  @RequirePermissions('hr:kpi:view')
+  @ApiOperation({ summary: 'Aggregated KPI cycles, scores & employee evaluations' })
+  async kpiDashboard(
+    @CurrentUser() auth: AuthContext,
+    @Query() query: Record<string, unknown>,
+    @Req() req: RequestWithAuth,
+  ) {
+    const { payload, appliedScope } = await this.hrKpiService.getDashboard(auth, query);
+    return { data: payload, meta: this.meta(req, { appliedScope }) };
+  }
+
+  @Post('kpi/export')
+  @RequirePermissions('hr:kpi:export')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Permission-scoped KPI performance export (.xlsx / .pdf)' })
+  async exportKpis(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+    @Res() res: Response,
+  ) {
+    const file = await this.hrKpiService.exportKpis(auth, body, req.correlationId ?? 'unknown');
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.send(file.buffer);
+  }
+
+  @Get('kpi/cycles')
+  @RequirePermissions('hr:kpi:view')
+  @ApiOperation({ summary: 'List KPI performance review cycles and metric templates' })
+  async listKpiCycles(@CurrentUser() auth: AuthContext, @Req() req: RequestWithAuth) {
+    const data = await this.hrKpiService.listCycles(auth);
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('kpi/cycles')
+  @RequirePermissions('hr:kpi:manage')
+  @ApiOperation({ summary: 'Create KPI review cycle' })
+  async createKpiCycle(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.createCycle(auth, body, req.correlationId ?? 'unknown');
+    return { data, meta: this.meta(req) };
+  }
+
+  @Patch('kpi/cycles/:id')
+  @RequirePermissions('hr:kpi:manage')
+  @ApiOperation({ summary: 'Update KPI review cycle dates or status' })
+  async updateKpiCycle(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.updateCycle(
+      auth,
+      id,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('kpi/templates')
+  @RequirePermissions('hr:kpi:manage')
+  @ApiOperation({ summary: 'Add weighted KPI metric template to cycle' })
+  async addKpiTemplate(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.addMetricTemplate(
+      auth,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Patch('kpi/templates/:id')
+  @RequirePermissions('hr:kpi:manage')
+  @ApiOperation({ summary: 'Update weighted KPI metric template' })
+  async updateKpiTemplate(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.updateMetricTemplate(
+      auth,
+      id,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('kpi/evaluations')
+  @RequirePermissions('hr:kpi:create')
+  @ApiOperation({ summary: 'Create employee KPI evaluation from cycle templates or custom items' })
+  async createKpiEvaluation(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.createEvaluation(
+      auth,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Get('kpi/evaluations/:id')
+  @RequirePermissions('hr:kpi:view')
+  @ApiOperation({ summary: 'Get detailed employee KPI evaluation & line items' })
+  async getKpiEvaluation(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.getEvaluationDetail(auth, id);
+    return { data, meta: this.meta(req) };
+  }
+
+  @Get('kpi/history/:employeeId')
+  @RequirePermissions('hr:kpi:view')
+  @ApiOperation({ summary: 'Get historical KPI evaluations for an authorized employee' })
+  async getKpiHistory(
+    @CurrentUser() auth: AuthContext,
+    @Param('employeeId', ParseUUIDPipe) employeeId: string,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.getPerformanceHistory(auth, employeeId);
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('kpi/evaluations/:id/self-assessment')
+  @RequirePermissions('hr:kpi:create')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Save or submit employee KPI self-assessment' })
+  async submitKpiSelfAssessment(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.submitSelfAssessment(
+      auth,
+      id,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('kpi/evaluations/:id/manager-review')
+  @RequirePermissions('hr:kpi:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Save manager KPI scores and optionally submit for M07 sign-off' })
+  async submitKpiManagerReview(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.submitManagerReview(
+      auth,
+      id,
+      body,
+      req.correlationId ?? 'unknown',
+    );
     return { data, meta: this.meta(req) };
   }
 }

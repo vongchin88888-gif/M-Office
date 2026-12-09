@@ -18,6 +18,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { EssModule } from './modules/ess/ess.module';
 import { HrModule } from './modules/hr/hr.module';
+import { LeaveModule } from './modules/leave/leave.module';
 import { MasterDashboardModule } from './modules/master-dashboard/master-dashboard.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
 import { PlatformUiModule } from './modules/platform-ui/platform-ui.module';
@@ -95,6 +96,7 @@ import { StorageModule } from './platform/storage/storage.module';
     DocumentsModule,
     TasksModule,
     VehiclesModule,
+    LeaveModule,
     MeetingsModule,
     EssModule,
     MasterDashboardModule,

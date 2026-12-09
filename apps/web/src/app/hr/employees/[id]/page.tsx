@@ -41,9 +41,9 @@ import { useAppContext } from '@/components/app-context';
 import { AppShell } from '@/components/app-shell';
 import { FileUploader } from '@/components/dashboard/file-uploader';
 import { EmployeeForm } from '@/components/hr/employee-form';
-import { ApiClientError, hrApi, resolveStorageUrl } from '@/lib/api';
+import { ApiClientError, hrApi, hrKpiApi, leaveApi, resolveStorageUrl } from '@/lib/api';
 
-type DetailTab = 'overview' | 'history' | 'contracts' | 'documents' | 'contacts';
+type DetailTab = 'overview' | 'history' | 'contracts' | 'documents' | 'contacts' | 'leaveKpi';
 
 const DOC_TYPES: EmployeeDocTypeDto[] = [
   'NATIONAL_ID',
@@ -124,6 +124,18 @@ export default function EmployeeDetailPage() {
   });
 
   const emp = empQuery.data?.data;
+
+  const leaveBalancesQuery = useQuery({
+    queryKey: ['hr-employee-leave-balances', employeeId],
+    queryFn: () => leaveApi.listBalances({ employeeId }),
+    enabled: tab === 'leaveKpi' && Boolean(employeeId) && hasPermission('leave:request:view'),
+  });
+
+  const kpiQuery = useQuery({
+    queryKey: ['hr-employee-kpis', emp?.employeeCode],
+    queryFn: () => hrKpiApi.dashboard({ search: emp?.employeeCode, page: 1, pageSize: 10 }),
+    enabled: tab === 'leaveKpi' && Boolean(emp?.employeeCode) && hasPermission('hr:kpi:view'),
+  });
 
   const refreshDetail = async () => {
     await queryClient.invalidateQueries({ queryKey: ['hr-employee-detail', employeeId] });
@@ -355,6 +367,7 @@ export default function EmployeeDetailPage() {
                   ['contracts', t.hr.detail.tabs.contracts],
                   ['documents', t.hr.detail.tabs.documents],
                   ['contacts', t.hr.detail.tabs.contacts],
+                  ['leaveKpi', locale === 'lo' ? 'ລາພັກ & KPI' : 'Leave & KPI'],
                 ] as const
               ).map(([tabKey, label]) => (
                 <Button
@@ -705,6 +718,79 @@ export default function EmployeeDetailPage() {
                   )}
                 </CardContent>
               </Card>
+            ) : null}
+
+            {tab === 'leaveKpi' ? (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">{t.leave.tabs.balances}</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {!hasPermission('leave:request:view') ? (
+                      <EmptyState title={t.auth.unauthorizedTitle} />
+                    ) : (leaveBalancesQuery.data?.data ?? []).length === 0 ? (
+                      <EmptyState title={t.app.noData} />
+                    ) : (
+                      (leaveBalancesQuery.data?.data ?? []).map((b) => (
+                        <div
+                          key={b.id}
+                          className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                        >
+                          <span className="font-medium">
+                            {locale === 'lo' ? b.leaveTypeNameLo : b.leaveTypeNameEn}
+                          </span>
+                          <span className="font-mono font-bold text-[#0057B8] dark:text-sky-400">
+                            {b.availableDays} / {b.entitledDays}d
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between">
+                    <CardTitle className="text-base">{t.hrKpi.title}</CardTitle>
+                    {hasPermission('hr:kpi:view') ? (
+                      <Link href="/hr/kpi">
+                        <Button size="sm" variant="outline">
+                          {t.nav.hrKpi}
+                        </Button>
+                      </Link>
+                    ) : null}
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {!hasPermission('hr:kpi:view') ? (
+                      <EmptyState title={t.auth.unauthorizedTitle} />
+                    ) : (kpiQuery.data?.data.evaluations.items ?? []).filter(
+                        (ev) => ev.employeeId === emp.id,
+                      ).length === 0 ? (
+                      <EmptyState title={t.app.noData} />
+                    ) : (
+                      (kpiQuery.data?.data.evaluations.items ?? [])
+                        .filter((ev) => ev.employeeId === emp.id)
+                        .map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                          >
+                            <div>
+                              <p className="font-mono font-semibold">{ev.evaluationCode}</p>
+                              <p className="text-[11px] text-slate-500">{ev.cycleCode}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-[#0057B8]">
+                                {ev.finalTotalScore ?? ev.selfTotalScore ?? '-'}
+                              </span>
+                              <StatusBadge status={ev.status} label={t.hrKpi.statuses[ev.status]} />
+                            </div>
+                          </div>
+                        ))
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
             ) : null}
           </>
         ) : null}

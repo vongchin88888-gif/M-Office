@@ -707,8 +707,8 @@ describe('Phase 18 Reports & Analytics Center (M13): RBAC, ACLs, Grouping/Totals
     const dashRes = await authedJson(exec.token, 'GET', '/reports/dashboard');
     expect(dashRes.status).toBe(200);
     const dash = ((await dashRes.json()) as { data: ReportsDashboardPayload }).data;
-    expect(dash.templates.length).toBe(12);
-    expect(dash.kpis.availableReportsCount).toBe(12);
+    expect(dash.templates.length).toBe(16);
+    expect(dash.kpis.availableReportsCount).toBe(16);
 
     // 1. HR Directory: EXECUTIVE lacks hr:pii:read -> succeeds on non-PII columns; HR_MANAGER reads masked PII
     const hrRes = await authedJson(exec.token, 'POST', '/reports/preview', {
@@ -822,9 +822,9 @@ describe('Phase 18 Reports & Analytics Center (M13): RBAC, ACLs, Grouping/Totals
     const astJson = ((await astRes.json()) as { data: ReportPreviewPayload }).data;
     const vehJson = ((await vehRes.json()) as { data: ReportPreviewPayload }).data;
     expect(lvJson.availability).toEqual({
-      implemented: false,
-      statusCode: 'AWAITING_DOMAIN_PHASE',
-      pendingOpenQuestions: ['OQ-LV-01', 'OQ-LV-02', 'OQ-LV-03', 'OQ-LV-04'],
+      implemented: true,
+      statusCode: 'ACTIVE',
+      pendingOpenQuestions: [],
     });
     expect(astJson.availability.statusCode).toBe('AWAITING_DOMAIN_PHASE');
     expect(astJson.availability.pendingOpenQuestions).toEqual(['OQ-AST-01']);

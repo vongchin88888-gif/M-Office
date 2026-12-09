@@ -1,0 +1,118 @@
+name: SmartOffice-LHSE Playwright E2E Gate
+
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'chore/**']
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_ENV: test
+  TZ: Asia/Vientiane
+
+jobs:
+  playwright-smoke-e2e:
+    name: Headless Chromium Responsive & Lao E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: moffice_e2e
+          TZ: Asia/Vientiane
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://postgres:ci_postgres_password@127.0.0.1:5432/moffice_e2e?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      API_PORT: '4010'
+      STORAGE_DRIVER: local-private
+      LOCAL_STORAGE_ROOT: ./.local-storage-e2e
+      STORAGE_SIGNING_SECRET: ci-only-32-char-storage-signing-secret-key
+      JWT_ACCESS_SECRET: ci-only-32-char-jwt-access-secret-key-01
+      JWT_REFRESH_SECRET: ci-only-32-char-jwt-refresh-secret-key-01
+      DEVICE_CREDENTIAL_KEY: ci-only-32-byte-device-credential-key-01
+      CORE_API_URL: http://localhost:4010/api/v1
+      GATEWAY_INTERNAL_TOKEN: ci-only-32-char-gateway-internal-token-01
+      CORS_ORIGINS: http://localhost:3010
+      NEXT_PUBLIC_API_URL: http://localhost:4010/api/v1
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium browser
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: Generate ephemeral CI test password
+        run: echo "CI_TEST_PASS=Ci$(openssl rand -hex 12)!9" >> $GITHUB_ENV
+
+      - name: Generate Prisma client, migrate database & seed baseline
+        run: |
+          pnpm db:generate
+          pnpm db:migrate:deploy
+          DEV_SEED_PASSWORD="${{ env.CI_TEST_PASS }}" pnpm db:seed
+
+      - name: Build production API and Web bundles
+        run: pnpm build
+
+      - name: Boot built servers & run Playwright E2E tests
+        env:
+          PW_BASE_URL: http://localhost:3010
+          PW_ADMIN_USER: dev.admin
+          PW_ADMIN_PASS: ${{ env.CI_TEST_PASS }}
+        run: |
+          node apps/api/dist/main.js > /tmp/api-e2e.log 2>&1 &
+          API_PID=$!
+          pnpm --filter @moffice/web start > /tmp/web-e2e.log 2>&1 &
+          WEB_PID=$!
+          trap "kill $API_PID $WEB_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4010/api/v1/health >/dev/null && curl -sf http://localhost:3010/login >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          pnpm exec playwright test --project=google-chrome

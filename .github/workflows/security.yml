@@ -1,0 +1,78 @@
+name: SmartOffice-LHSE Security Gate
+
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'chore/**']
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: '0 2 * * 1'
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  secret-and-hygiene-scan:
+    name: Secret Scan & Confidential File Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run automated workspace secret scan
+        run: pnpm security:scan
+
+      - name: Check Git index for forbidden env, key, dump or spreadsheet artifacts
+        run: |
+          BLOCKED=$(git ls-files | grep -E '(^\.env$|^\.env\.local$|\.(pem|key|p12|pfx|rdb|enc)$|^Employ_Data)' || true)
+          if [ -n "$BLOCKED" ]; then
+            echo "ERROR: Forbidden tracked confidential/runtime artifacts detected:"
+            echo "$BLOCKED"
+            exit 1
+          fi
+          echo "Tracked artifact hygiene check passed."
+
+  dependency-vulnerability-audit:
+    name: Production Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Audit production dependencies (fail on critical CVEs)
+        run: pnpm audit --prod --audit-level=critical
+
+      - name: Report full dependency advisory summary (non-blocking visibility)
+        run: pnpm audit --prod || true

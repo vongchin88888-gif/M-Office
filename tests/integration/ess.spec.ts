@@ -718,8 +718,8 @@ describe('Phase 16 Employee Self-Service Portal (M12 ESS): Anti-IDOR, Profile Re
     expect(dashJson.data.profileSummary?.employeeCode).toBe('DEV-EMP-005');
     expect(dashJson.data.todayAttendance.firstInLocal).toBeTruthy();
     expect(dashJson.data.leaveIntegration.readiness.moduleCode).toBe('M04');
-    expect(dashJson.data.leaveIntegration.readiness.moduleImplemented).toBe(false);
-    expect(dashJson.data.leaveIntegration.readiness.statusCode).toBe('AWAITING_DOMAIN_PHASE');
+    expect(dashJson.data.leaveIntegration.readiness.moduleImplemented).toBe(true);
+    expect(dashJson.data.leaveIntegration.readiness.statusCode).toBe('ACTIVE');
     expect(dashJson.data.assetsIntegration.readiness.moduleImplemented).toBe(false);
     expect(dashJson.data.vehiclesIntegration.readiness.moduleImplemented).toBe(true);
     expect(dashJson.data.vehiclesIntegration.readiness.statusCode).toBe('ACTIVE');

@@ -1,7 +1,10 @@
+import fs from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
 const chromeExe = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const edgeExe = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const hasWinChrome = process.platform === 'win32' && fs.existsSync(chromeExe);
+const hasWinEdge = process.platform === 'win32' && fs.existsSync(edgeExe);
 
 export default defineConfig({
   testDir: './tests/playwright',
@@ -21,20 +24,24 @@ export default defineConfig({
       use: {
         browserName: 'chromium',
         launchOptions: {
-          executablePath: chromeExe,
+          ...(hasWinChrome ? { executablePath: chromeExe } : {}),
           args: ['--no-sandbox', '--disable-gpu'],
         },
       },
     },
-    {
-      name: 'microsoft-edge',
-      use: {
-        browserName: 'chromium',
-        launchOptions: {
-          executablePath: edgeExe,
-          args: ['--no-sandbox', '--disable-gpu'],
-        },
-      },
-    },
+    ...(hasWinEdge
+      ? [
+          {
+            name: 'microsoft-edge',
+            use: {
+              browserName: 'chromium',
+              launchOptions: {
+                executablePath: edgeExe,
+                args: ['--no-sandbox', '--disable-gpu'],
+              },
+            },
+          },
+        ]
+      : []),
   ],
 });

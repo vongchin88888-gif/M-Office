@@ -10,9 +10,9 @@ describe('Phase 16 ESS Readiness & Activity Utilities', () => {
   it('returns truthful module readiness descriptors for unimplemented dependencies', () => {
     expect(buildEssModuleReadiness('M04')).toEqual({
       moduleCode: 'M04',
-      moduleImplemented: false,
-      pendingOpenQuestions: ['OQ-LV-01', 'OQ-LV-02', 'OQ-LV-03', 'OQ-LV-04'],
-      statusCode: 'AWAITING_DOMAIN_PHASE',
+      moduleImplemented: true,
+      pendingOpenQuestions: [],
+      statusCode: 'ACTIVE',
     });
     expect(buildEssModuleReadiness('M08').pendingOpenQuestions).toEqual(['OQ-AST-01']);
     expect(buildEssModuleReadiness('M09')).toEqual({
