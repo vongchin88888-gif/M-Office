@@ -2491,6 +2491,7 @@ export const leaveRequestStatusSchema = z.enum([
   'PENDING_APPROVAL',
   'RETURNED',
   'APPROVED',
+  'CANCELLATION_PENDING',
   'REJECTED',
   'CANCELLED',
 ]);
@@ -2539,12 +2540,59 @@ export const createLeavePolicySchema = z.object({
   minTenureMonths: z.coerce.number().int().min(0).max(600).default(0),
   requiresAttachmentAfterDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
   effectiveFromYear: z.coerce.number().int().min(2020).max(2100).default(2026),
-  isActive: z.boolean().default(true),
+  carryoverExpiryMonth: z.coerce.number().int().min(1).max(12).optional().nullable(),
+  carryoverExpiryDay: z.coerce.number().int().min(1).max(31).optional().nullable(),
+  entitlementExpiresOn: isoDateOnlySchema.optional().nullable(),
+  isPlaceholder: z.boolean().default(true),
+  isApprovedPolicy: z.boolean().default(false),
+  isActive: z.boolean().default(false),
 });
 
 export const updateLeavePolicySchema = createLeavePolicySchema
   .omit({ code: true, leaveTypeId: true })
   .partial();
+
+export const createLeaveEntitlementSchema = z
+  .object({
+    employeeId: z.string().uuid(),
+    leaveTypeId: z.string().uuid(),
+    leavePolicyId: z.string().uuid().optional().nullable(),
+    year: z.coerce.number().int().min(2020).max(2100).default(2026),
+    entitledDays: z.coerce.number().min(0).max(365),
+    carriedOverDays: z.coerce.number().min(0).max(180).default(0),
+    validFromLocal: isoDateOnlySchema,
+    expiresAtLocal: isoDateOnlySchema.optional().nullable(),
+    note: z.string().trim().max(400).optional().nullable(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.expiresAtLocal && val.expiresAtLocal < val.validFromLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expiresAtLocal'],
+        message: 'Expiration date must be on or after valid-from date',
+      });
+    }
+  });
+
+export const expireLeaveEntitlementsSchema = z.object({
+  asOfDateLocal: isoDateOnlySchema.optional(),
+  year: z.coerce.number().int().min(2020).max(2100).optional(),
+});
+
+export const createHolidayCalendarSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(32)
+    .regex(/^[A-Z0-9_-]+$/),
+  year: z.coerce.number().int().min(2020).max(2100),
+  nameLo: z.string().trim().min(2).max(200),
+  nameEn: z.string().trim().min(2).max(200),
+  departmentId: z.string().uuid().optional().nullable(),
+  isDefault: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
 
 export const adjustLeaveBalanceSchema = z.object({
   employeeId: z.string().uuid(),
@@ -2829,6 +2877,105 @@ export const kpiExportSchema = z.object({
   cycleId: z.string().uuid().optional(),
   departmentId: z.string().uuid().optional(),
   status: employeeKpiReviewStatusSchema.optional(),
+  scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
+  search: z.string().trim().max(100).optional(),
+});
+
+const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const overtimeRequestStatusSchema = z.enum([
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'RETURNED',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+]);
+
+export const overtimeCategorySchema = z.enum([
+  'WEEKDAY_AFTER_SHIFT',
+  'WEEKEND_OFF_DAY',
+  'PUBLIC_HOLIDAY',
+  'UNSPECIFIED',
+]);
+
+export const createOvertimeRequestSchema = z
+  .object({
+    employeeId: z.string().uuid().optional(),
+    overtimeDateLocal: isoDateOnlySchema,
+    startTimeLocal: z.string().trim().regex(hhmmRegex),
+    endTimeLocal: z.string().trim().regex(hhmmRegex),
+    category: overtimeCategorySchema.default('UNSPECIFIED'),
+    reasonLo: z.string().trim().min(3).max(500),
+    reasonEn: z.string().trim().min(3).max(500).optional(),
+    submitNow: z.boolean().default(true),
+  })
+  .superRefine((val, ctx) => {
+    if (val.endTimeLocal <= val.startTimeLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endTimeLocal'],
+        message: 'Overtime end time must be strictly after start time on the same calendar date',
+      });
+    }
+  });
+
+export const updateOvertimeRequestSchema = z
+  .object({
+    overtimeDateLocal: isoDateOnlySchema.optional(),
+    startTimeLocal: z.string().trim().regex(hhmmRegex).optional(),
+    endTimeLocal: z.string().trim().regex(hhmmRegex).optional(),
+    category: overtimeCategorySchema.optional(),
+    reasonLo: z.string().trim().min(3).max(500).optional(),
+    reasonEn: z.string().trim().min(3).max(500).optional(),
+    submitNow: z.boolean().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.startTimeLocal && val.endTimeLocal && val.endTimeLocal <= val.startTimeLocal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endTimeLocal'],
+        message: 'Overtime end time must be strictly after start time',
+      });
+    }
+  });
+
+export const overtimeDecisionSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT', 'RETURN']),
+  comment: z.string().trim().max(500).optional().nullable(),
+});
+
+export const verifyOvertimeSchema = z.object({
+  actualVerifiedMinutes: z.coerce.number().int().min(0).max(960).optional(),
+  approvedPayableMinutes: z.coerce.number().int().min(0).max(960).optional(),
+});
+
+export const overtimeDashboardQuerySchema = z.object({
+  from: isoDateOnlySchema.optional(),
+  to: isoDateOnlySchema.optional(),
+  departmentId: z.string().uuid().optional(),
+  status: overtimeRequestStatusSchema.optional(),
+  category: overtimeCategorySchema.optional(),
+  scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
+  search: z.string().trim().max(100).optional(),
+  crossFilterKey: z.string().trim().max(48).optional(),
+  crossFilterValue: z.string().trim().max(64).optional(),
+  sortBy: z
+    .enum(['overtimeDateLocal', 'requestCode', 'requestedMinutes', 'status', 'createdAt'])
+    .default('createdAt'),
+  sortDir: z.enum(['asc', 'desc']).default('desc'),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const overtimeExportSchema = z.object({
+  format: z.enum(['xlsx', 'pdf']),
+  locale: z.enum(['lo', 'en']).default('lo'),
+  from: isoDateOnlySchema.optional(),
+  to: isoDateOnlySchema.optional(),
+  departmentId: z.string().uuid().optional(),
+  status: overtimeRequestStatusSchema.optional(),
+  category: overtimeCategorySchema.optional(),
   scopeView: z.enum(['ALL', 'MY', 'DEPARTMENT']).default('ALL'),
   search: z.string().trim().max(100).optional(),
 });

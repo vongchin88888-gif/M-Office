@@ -34,6 +34,7 @@ import {
   ClipboardCheck,
   ExternalLink,
   Eye,
+  Info,
   Layers,
   Percent,
   Plus,
@@ -47,10 +48,10 @@ import { useUrlDashboardFilters } from '@/components/dashboard/use-url-filters';
 import { useWidgetPreferences } from '@/components/dashboard/use-widget-preferences';
 import { ApiClientError, downloadProtectedExport, hrApi, hrKpiApi } from '@/lib/api';
 
-type KpiTabKey = 'overview' | 'cycles';
+type KpiTabKey = 'overview' | 'cycles' | 'departmentKpis' | 'history';
 
 function HrKpiInner() {
-  const { locale, t, hasPermission } = useAppContext();
+  const { user, locale, t, hasPermission } = useAppContext();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const todayLocal = React.useMemo(() => getTodayVientianeDateStr(), []);
@@ -127,7 +128,17 @@ function HrKpiInner() {
   const employeesQuery = useQuery({
     queryKey: ['hr-employees-picker'],
     queryFn: () => hrApi.employeesPicker(),
-    enabled: evalModalOpen && hasPermission('hr:employee:view'),
+    enabled: (evalModalOpen || activeTab === 'history') && hasPermission('hr:employee:view'),
+  });
+
+  const [historyEmployeeId, setHistoryEmployeeId] = React.useState('');
+  const effectiveHistoryEmpId = historyEmployeeId || user?.employeeId || '';
+
+  const historyQuery = useQuery({
+    queryKey: ['hr-kpi-history', effectiveHistoryEmpId],
+    queryFn: () => hrKpiApi.history(effectiveHistoryEmpId),
+    enabled:
+      activeTab === 'history' && Boolean(effectiveHistoryEmpId) && hasPermission('hr:kpi:view'),
   });
 
   const detailQuery = useQuery({
@@ -432,6 +443,16 @@ function HrKpiInner() {
 
   return (
     <div className="space-y-4">
+      <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50/90 px-4 py-2.5 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/60 dark:text-sky-200">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0057B8] dark:text-sky-400" />
+        <span>
+          {payload?.advisoryNotice
+            ? locale === 'lo'
+              ? payload.advisoryNotice.messageLo
+              : payload.advisoryNotice.messageEn
+            : t.hrKpi.advisoryNotice}
+        </span>
+      </div>
       {errorMsg ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
           {errorMsg}
@@ -754,6 +775,20 @@ function HrKpiInner() {
           >
             {t.hrKpi.tabs.cycles}
           </Button>
+          <Button
+            size="sm"
+            variant={activeTab === 'departmentKpis' ? 'primary' : 'outline'}
+            onClick={() => setActiveTab('departmentKpis')}
+          >
+            {t.hrKpi.tabs.departmentKpis}
+          </Button>
+          <Button
+            size="sm"
+            variant={activeTab === 'history' ? 'primary' : 'outline'}
+            onClick={() => setActiveTab('history')}
+          >
+            {t.hrKpi.tabs.history}
+          </Button>
         </div>
 
         {activeTab === 'overview' && payload ? (
@@ -830,6 +865,102 @@ function HrKpiInner() {
               })
             )}
           </div>
+        ) : null}
+
+        {activeTab === 'departmentKpis' && payload ? (
+          <div className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">{t.hrKpi.tabs.departmentKpis}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {payload.charts.byDepartmentScore.length === 0 ? (
+                  <EmptyState title={t.app.noData} />
+                ) : (
+                  payload.charts.byDepartmentScore.map((dept) => (
+                    <div
+                      key={dept.departmentId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {dept.code} · {locale === 'lo' ? dept.labelLo : dept.labelEn}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          Evaluations: {dept.evaluationsCount}
+                        </p>
+                      </div>
+                      <Badge tone="info" className="font-mono">
+                        Avg Score: {dept.averageScore}
+                      </Badge>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        ) : null}
+
+        {activeTab === 'history' ? (
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+              <CardTitle className="text-base">{t.hrKpi.tabs.history}</CardTitle>
+              {hasPermission('hr:employee:view') ? (
+                <Select
+                  value={effectiveHistoryEmpId}
+                  onChange={(e) => setHistoryEmployeeId(e.target.value)}
+                  className="w-auto min-w-[240px]"
+                >
+                  {(employeesQuery.data?.data ?? []).map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.employeeCode} · {locale === 'lo' ? emp.fullNameLo : emp.fullNameEn}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {(historyQuery.data?.data ?? []).length === 0 ? (
+                <EmptyState title={t.app.noData} />
+              ) : (
+                (historyQuery.data?.data ?? []).map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                  >
+                    <div>
+                      <p className="font-mono font-semibold text-[#0057B8] dark:text-sky-400">
+                        {ev.evaluationCode} · {ev.cycleCode}
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-300">
+                        {locale === 'lo' ? ev.employeeNameLo : ev.employeeNameEn} ·{' '}
+                        {t.hrKpi.columns.selfScore}: {ev.selfTotalScore ?? '-'} ·{' '}
+                        {t.hrKpi.columns.finalScore}: {ev.finalTotalScore ?? '-'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {ev.ratingBand ? (
+                        <Badge tone="info" className="font-mono">
+                          {ev.ratingBand}
+                        </Badge>
+                      ) : null}
+                      <StatusBadge status={ev.status} label={t.hrKpi.statuses[ev.status]} />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setScoreMode('view');
+                          setActiveEvalId(ev.id);
+                        }}
+                      >
+                        <Eye className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
         ) : null}
       </DashboardLayout>
 

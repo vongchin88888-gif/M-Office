@@ -31,6 +31,7 @@ export default function EssLeaveRequestsPage() {
   const [modalOpen, setModalOpen] = React.useState(false);
   const [editingRequest, setEditingRequest] = React.useState<LeaveRequestRowDto | null>(null);
   const [cancelTarget, setCancelTarget] = React.useState<LeaveRequestRowDto | null>(null);
+  const [cancelReqTarget, setCancelReqTarget] = React.useState<LeaveRequestRowDto | null>(null);
   const [cancelReason, setCancelReason] = React.useState('');
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
@@ -55,6 +56,21 @@ export default function EssLeaveRequestsPage() {
         reason: cancelReason.trim() || 'Cancelled via ESS Portal',
       });
       setCancelTarget(null);
+      setCancelReason('');
+      await refresh();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
+  const handleConfirmRequestCancellation = async () => {
+    if (!cancelReqTarget) return;
+    setErrorMsg(null);
+    try {
+      await leaveApi.requestCancellation(cancelReqTarget.id, {
+        reason: cancelReason.trim() || 'Requested cancellation via ESS Portal',
+      });
+      setCancelReqTarget(null);
       setCancelReason('');
       await refresh();
     } catch (err) {
@@ -168,6 +184,11 @@ export default function EssLeaveRequestsPage() {
                           {t.leave.actions.cancelRequest}
                         </Button>
                       ) : null}
+                      {r.status === 'APPROVED' ? (
+                        <Button size="sm" variant="outline" onClick={() => setCancelReqTarget(r)}>
+                          {t.leave.actions.requestCancellation}
+                        </Button>
+                      ) : null}
                     </div>
                   </div>
                 ))
@@ -196,6 +217,24 @@ export default function EssLeaveRequestsPage() {
         title={t.leave.actions.cancelRequest}
         description={t.leave.form.cancellationReasonPrompt}
         confirmLabel={t.leave.actions.cancelRequest}
+        cancelLabel={t.app.close}
+        variant="danger"
+      >
+        <Input
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+          placeholder={t.leave.form.cancellationReasonPrompt}
+          required
+        />
+      </ConfirmationDialog>
+
+      <ConfirmationDialog
+        open={Boolean(cancelReqTarget)}
+        onClose={() => setCancelReqTarget(null)}
+        onConfirm={() => void handleConfirmRequestCancellation()}
+        title={t.leave.actions.requestCancellation}
+        description={t.leave.form.cancellationReasonPrompt}
+        confirmLabel={t.leave.actions.requestCancellation}
         cancelLabel={t.app.close}
         variant="danger"
       >

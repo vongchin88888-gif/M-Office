@@ -21,20 +21,26 @@ import {
   WorkflowInstanceStatus,
 } from '@moffice/database';
 import type {
+  HolidayCalendarDto,
   LeaveBalanceDto,
   LeaveBalanceLedgerDto,
+  LeaveEntitlementDto,
   LeavePolicyDto,
   LeavePortionDto,
   LeaveRequestDetailDto,
   LeaveRequestRowDto,
   LeaveTypeDto,
+  PayrollLeaveIntegrationRecordDto,
 } from '@moffice/types';
 import {
   adjustLeaveBalanceSchema,
   cancelLeaveRequestSchema,
+  createHolidayCalendarSchema,
+  createLeaveEntitlementSchema,
   createLeavePolicySchema,
   createLeaveRequestSchema,
   createLeaveTypeSchema,
+  expireLeaveEntitlementsSchema,
   initLeaveBalancesSchema,
   leaveDecisionSchema,
   updateLeavePolicySchema,
@@ -141,6 +147,7 @@ export class LeaveService
 
   onModuleInit(): void {
     this.approvalEngine.registerSubjectHandler('LeaveRequest', this);
+    this.approvalEngine.registerSubjectHandler('LeaveCancellationRequest', this);
   }
 
   private async nextRequestCodeInTx(tx: Prisma.TransactionClient): Promise<string> {
@@ -230,6 +237,7 @@ export class LeaveService
         leaveTypeId: params.leaveType.id,
         departmentId: params.departmentId,
         effectiveFromYear: { lte: params.year },
+        isApprovedPolicy: true,
         isActive: true,
       },
       orderBy: { effectiveFromYear: 'desc' },
@@ -241,6 +249,7 @@ export class LeaveService
           leaveTypeId: params.leaveType.id,
           departmentId: null,
           effectiveFromYear: { lte: params.year },
+          isApprovedPolicy: true,
           isActive: true,
         },
         orderBy: { effectiveFromYear: 'desc' },
@@ -259,8 +268,14 @@ export class LeaveService
         carriedOverDays: 0,
         accruedDays: 0,
         adjustedDays: 0,
+        expiredDays: 0,
         pendingDays: 0,
         usedDays: 0,
+        expiresAtLocal: globalPolicy?.entitlementExpiresOn ?? `${params.year}-12-31`,
+        carryoverExpiresAtLocal:
+          globalPolicy?.carryoverExpiryMonth && globalPolicy?.carryoverExpiryDay
+            ? `${params.year + 1}-${String(globalPolicy.carryoverExpiryMonth).padStart(2, '0')}-${String(globalPolicy.carryoverExpiryDay).padStart(2, '0')}`
+            : null,
       },
     });
     if (params.leaveType.isDeductible || entitled > 0) {
@@ -312,6 +327,7 @@ export class LeaveService
       carriedOverDays: Number(bal.carriedOverDays),
       accruedDays: Number(bal.accruedDays),
       adjustedDays: Number(bal.adjustedDays),
+      expiredDays: Number(bal.expiredDays),
       pendingDays: Number(bal.pendingDays),
       usedDays: Number(bal.usedDays),
     });
@@ -372,6 +388,31 @@ export class LeaveService
       actorUserId: params.actorUserId ?? undefined,
     });
 
+    // Idempotency guard against duplicate deductions or duplicate cancellation refunds
+    const latestLedgerForReq = await tx.leaveBalanceLedger.findFirst({
+      where: { leaveRequestId: params.leaveRequestId },
+      orderBy: { createdAt: 'desc' },
+      select: { txType: true },
+    });
+    if (
+      params.mode === 'DEDUCT_RESERVED' &&
+      latestLedgerForReq?.txType === LeaveLedgerTxType.DEDUCT
+    ) {
+      return;
+    }
+    if (
+      params.mode === 'REVERSE_USED' &&
+      latestLedgerForReq?.txType === LeaveLedgerTxType.REVERSAL
+    ) {
+      return;
+    }
+    if (
+      params.mode === 'RELEASE_RESERVED' &&
+      latestLedgerForReq?.txType === LeaveLedgerTxType.RELEASE_RESERVE
+    ) {
+      return;
+    }
+
     let pendingDays = Number(bal.pendingDays);
     let usedDays = Number(bal.usedDays);
     let txType: LeaveLedgerTxType;
@@ -402,6 +443,7 @@ export class LeaveService
       carriedOverDays: Number(bal.carriedOverDays),
       accruedDays: Number(bal.accruedDays),
       adjustedDays: Number(bal.adjustedDays),
+      expiredDays: Number(bal.expiredDays),
       pendingDays,
       usedDays,
     });
@@ -703,6 +745,9 @@ export class LeaveService
           message: `Leave policy code "${dto.code}" already exists.`,
         });
       }
+      // Enforce B3: unapproved policies remain inactive until explicitly approved
+      const approved = Boolean(dto.isApprovedPolicy);
+      const effectiveActive = approved ? dto.isActive : false;
       const created = await tx.leavePolicy.create({
         data: {
           code: dto.code,
@@ -716,7 +761,14 @@ export class LeaveService
           minTenureMonths: dto.minTenureMonths,
           requiresAttachmentAfterDays: dto.requiresAttachmentAfterDays ?? null,
           effectiveFromYear: dto.effectiveFromYear,
-          isActive: dto.isActive,
+          carryoverExpiryMonth: dto.carryoverExpiryMonth ?? null,
+          carryoverExpiryDay: dto.carryoverExpiryDay ?? null,
+          entitlementExpiresOn: dto.entitlementExpiresOn ?? null,
+          isPlaceholder: approved ? dto.isPlaceholder : true,
+          isApprovedPolicy: approved,
+          approvedByUserId: approved ? auth.userId : null,
+          approvedAtUtc: approved ? new Date() : null,
+          isActive: effectiveActive,
         },
         include: {
           leaveType: { select: { code: true, nameLo: true, nameEn: true } },
@@ -756,6 +808,14 @@ export class LeaveService
           message: 'Leave policy not found.',
         });
       }
+      const nextApproved =
+        dto.isApprovedPolicy !== undefined ? dto.isApprovedPolicy : current.isApprovedPolicy;
+      if (dto.isActive === true && !nextApproved) {
+        throw new UnprocessableEntityException({
+          code: 'UNAPPROVED_POLICY_INACTIVE',
+          message: 'Unapproved leave policies must remain inactive until HR policy approval.',
+        });
+      }
       const saved = await tx.leavePolicy.update({
         where: { id: policyId },
         data: {
@@ -773,6 +833,23 @@ export class LeaveService
             : {}),
           ...(dto.effectiveFromYear !== undefined
             ? { effectiveFromYear: dto.effectiveFromYear }
+            : {}),
+          ...(dto.carryoverExpiryMonth !== undefined
+            ? { carryoverExpiryMonth: dto.carryoverExpiryMonth }
+            : {}),
+          ...(dto.carryoverExpiryDay !== undefined
+            ? { carryoverExpiryDay: dto.carryoverExpiryDay }
+            : {}),
+          ...(dto.entitlementExpiresOn !== undefined
+            ? { entitlementExpiresOn: dto.entitlementExpiresOn }
+            : {}),
+          ...(dto.isPlaceholder !== undefined ? { isPlaceholder: dto.isPlaceholder } : {}),
+          ...(dto.isApprovedPolicy !== undefined
+            ? {
+                isApprovedPolicy: dto.isApprovedPolicy,
+                approvedByUserId: dto.isApprovedPolicy ? auth.userId : null,
+                approvedAtUtc: dto.isApprovedPolicy ? new Date() : null,
+              }
             : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
@@ -992,6 +1069,7 @@ export class LeaveService
         carriedOverDays: Number(bal.carriedOverDays),
         accruedDays: Number(bal.accruedDays),
         adjustedDays: nextAdjusted,
+        expiredDays: Number(bal.expiredDays),
         pendingDays: Number(bal.pendingDays),
         usedDays: Number(bal.usedDays),
       });
@@ -1495,6 +1573,13 @@ export class LeaveService
           ? 'REJECT'
           : 'RETURN_FOR_CORRECTION';
 
+    if (auth.employeeId && current.employeeId === auth.employeeId) {
+      throw new ForbiddenException({
+        code: 'SELF_APPROVAL_FORBIDDEN',
+        message: 'Employees cannot approve or decide their own leave request.',
+      });
+    }
+
     await this.approvalEngine.actOnInstance(
       auth,
       current.workflowInstanceId,
@@ -1503,7 +1588,7 @@ export class LeaveService
       {
         bypassModulePermCheck: true,
         overrideAction,
-        allowScopedAdminFallback: true,
+        allowScopedAdminFallback: auth.roleCodes.includes('SUPER_ADMIN'),
       },
     );
 
@@ -1558,6 +1643,16 @@ export class LeaveService
         include: { leaveType: true },
       });
 
+      if (
+        fresh.status === LeaveRequestStatus.CANCELLED ||
+        fresh.status === LeaveRequestStatus.REJECTED
+      ) {
+        throw new UnprocessableEntityException({
+          code: 'INVALID_STATE_TRANSITION',
+          message: `Leave request is already ${fresh.status}.`,
+        });
+      }
+
       const leaveYear = Number(fresh.startDateLocal.slice(0, 4));
       if (
         fresh.status === LeaveRequestStatus.PENDING_APPROVAL ||
@@ -1575,7 +1670,10 @@ export class LeaveService
           actorUserId: auth.userId,
           reason: `Cancelled: ${dto.reason}`,
         });
-      } else if (fresh.status === LeaveRequestStatus.APPROVED) {
+      } else if (
+        fresh.status === LeaveRequestStatus.APPROVED ||
+        fresh.status === LeaveRequestStatus.CANCELLATION_PENDING
+      ) {
         await this.releaseOrDeductInTx(tx, {
           employeeId: fresh.employeeId,
           departmentId: fresh.departmentId,
@@ -1600,10 +1698,13 @@ export class LeaveService
         },
       });
 
-      if (fresh.workflowInstanceId) {
+      const wfIds = [fresh.workflowInstanceId, fresh.cancellationWorkflowInstanceId].filter(
+        (x): x is string => Boolean(x),
+      );
+      if (wfIds.length > 0) {
         await tx.workflowInstance.updateMany({
           where: {
-            id: fresh.workflowInstanceId,
+            id: { in: wfIds },
             status: {
               in: [
                 WorkflowInstanceStatus.PENDING,
@@ -1643,6 +1744,61 @@ export class LeaveService
   }
 
   async onOutcomeInTx(ctx: ApprovalWorkflowOutcomeContext): Promise<void> {
+    if (ctx.subjectType === 'LeaveCancellationRequest') {
+      const req = await ctx.tx.leaveRequest.findUnique({
+        where: { id: ctx.subjectId },
+        include: { leaveType: true },
+      });
+      if (!req || req.status !== LeaveRequestStatus.CANCELLATION_PENDING) return;
+      await ctx.tx
+        .$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`m04-leave:${req.employeeId}`}))`;
+      if (ctx.status === 'APPROVED') {
+        await this.releaseOrDeductInTx(ctx.tx, {
+          employeeId: req.employeeId,
+          departmentId: req.departmentId,
+          leaveRequestId: req.id,
+          requestCode: req.requestCode,
+          leaveType: req.leaveType,
+          year: Number(req.startDateLocal.slice(0, 4)),
+          days: Number(req.totalDays),
+          mode: 'REVERSE_USED',
+          actorUserId: ctx.actorUserId,
+          reason: ctx.comment ?? 'Approved leave cancellation confirmed via M07 workflow',
+        });
+        await ctx.tx.leaveRequest.update({
+          where: { id: req.id },
+          data: {
+            status: LeaveRequestStatus.CANCELLED,
+            cancelledAtUtc: new Date(),
+            cancelledByUserId: ctx.actorUserId,
+            cancellationReason:
+              ctx.comment ?? req.cancellationReason ?? 'Cancelled via approval workflow',
+          },
+        });
+      } else if (
+        ctx.status === 'REJECTED' ||
+        ctx.status === 'RETURNED' ||
+        ctx.status === 'CANCELLED'
+      ) {
+        await ctx.tx.leaveRequest.update({
+          where: { id: req.id },
+          data: { status: LeaveRequestStatus.APPROVED },
+        });
+      }
+      await ctx.tx.auditLog.create({
+        data: {
+          actorUserId: ctx.actorUserId,
+          moduleCode: 'M04',
+          action: `LEAVE_CANCELLATION_${ctx.status}`,
+          entityType: 'LeaveRequest',
+          entityId: req.id,
+          correlationId: ctx.correlationId,
+          metadataJson: { requestCode: req.requestCode, outcome: ctx.status },
+        },
+      });
+      return;
+    }
+
     if (ctx.subjectType !== 'LeaveRequest') return;
     const req = await ctx.tx.leaveRequest.findUnique({
       where: { id: ctx.subjectId },
@@ -1742,7 +1898,8 @@ export class LeaveService
   }
 
   async onAfterCommit(ctx: ApprovalWorkflowPostCommitContext): Promise<void> {
-    if (ctx.subjectType !== 'LeaveRequest') return;
+    if (ctx.subjectType !== 'LeaveRequest' && ctx.subjectType !== 'LeaveCancellationRequest')
+      return;
     const req = await this.prisma.leaveRequest.findUnique({
       where: { id: ctx.subjectId },
       select: { requestCode: true, requesterUserId: true, departmentId: true },
@@ -2006,6 +2163,7 @@ export class LeaveService
       handoverNotes: row.handoverNotes ?? null,
       status: row.status as LeaveRequestRowDto['status'],
       workflowInstanceId: row.workflowInstanceId ?? null,
+      cancellationWorkflowInstanceId: row.cancellationWorkflowInstanceId ?? null,
       submittedAtUtc: row.submittedAtUtc ? row.submittedAtUtc.toISOString() : null,
       decidedAtUtc: row.decidedAtUtc ? row.decidedAtUtc.toISOString() : null,
       cancelledAtUtc: row.cancelledAtUtc ? row.cancelledAtUtc.toISOString() : null,
@@ -2079,6 +2237,12 @@ export class LeaveService
     minTenureMonths: number;
     requiresAttachmentAfterDays: number | null;
     effectiveFromYear: number;
+    carryoverExpiryMonth: number | null;
+    carryoverExpiryDay: number | null;
+    entitlementExpiresOn: string | null;
+    isPlaceholder: boolean;
+    isApprovedPolicy: boolean;
+    approvedAtUtc: Date | null;
     isActive: boolean;
     leaveType: { code: string; nameLo: string; nameEn: string };
     department: { code: string; nameLo: string; nameEn: string } | null;
@@ -2102,6 +2266,12 @@ export class LeaveService
       minTenureMonths: row.minTenureMonths,
       requiresAttachmentAfterDays: row.requiresAttachmentAfterDays,
       effectiveFromYear: row.effectiveFromYear,
+      carryoverExpiryMonth: row.carryoverExpiryMonth ?? null,
+      carryoverExpiryDay: row.carryoverExpiryDay ?? null,
+      entitlementExpiresOn: row.entitlementExpiresOn ?? null,
+      isPlaceholder: row.isPlaceholder,
+      isApprovedPolicy: row.isApprovedPolicy,
+      approvedAtUtc: row.approvedAtUtc ? row.approvedAtUtc.toISOString() : null,
       isActive: row.isActive,
     };
   }
@@ -2114,8 +2284,11 @@ export class LeaveService
     carriedOverDays: Prisma.Decimal;
     accruedDays: Prisma.Decimal;
     adjustedDays: Prisma.Decimal;
+    expiredDays: Prisma.Decimal;
     pendingDays: Prisma.Decimal;
     usedDays: Prisma.Decimal;
+    expiresAtLocal: string | null;
+    carryoverExpiresAtLocal: string | null;
     updatedAt: Date;
     employee: {
       id: string;
@@ -2139,6 +2312,7 @@ export class LeaveService
     const carriedOverDays = Number(row.carriedOverDays);
     const accruedDays = Number(row.accruedDays);
     const adjustedDays = Number(row.adjustedDays);
+    const expiredDays = Number(row.expiredDays);
     const pendingDays = Number(row.pendingDays);
     const usedDays = Number(row.usedDays);
     return {
@@ -2164,6 +2338,7 @@ export class LeaveService
       carriedOverDays,
       accruedDays,
       adjustedDays,
+      expiredDays,
       pendingDays,
       usedDays,
       availableDays: computeAvailableBalanceDays({
@@ -2171,10 +2346,680 @@ export class LeaveService
         carriedOverDays,
         accruedDays,
         adjustedDays,
+        expiredDays,
         pendingDays,
         usedDays,
       }),
+      expiresAtLocal: row.expiresAtLocal ?? null,
+      carryoverExpiresAtLocal: row.carryoverExpiresAtLocal ?? null,
       updatedAtUtc: row.updatedAt.toISOString(),
     };
+  }
+
+  async approvePolicy(
+    auth: AuthContext,
+    policyId: string,
+    correlationId: string,
+  ): Promise<LeavePolicyDto> {
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.leavePolicy.findUnique({ where: { id: policyId } });
+      if (!current) {
+        throw new NotFoundException({
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Leave policy not found.',
+        });
+      }
+      const updated = await tx.leavePolicy.update({
+        where: { id: policyId },
+        data: {
+          isApprovedPolicy: true,
+          isPlaceholder: false,
+          approvedByUserId: auth.userId,
+          approvedAtUtc: new Date(),
+          isActive: true,
+        },
+        include: {
+          leaveType: { select: { code: true, nameLo: true, nameEn: true } },
+          department: { select: { code: true, nameLo: true, nameEn: true } },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: auth.userId,
+          actorRole: auth.roleCodes[0] ?? null,
+          moduleCode: 'M04',
+          action: 'LEAVE_POLICY_APPROVED',
+          entityType: 'LeavePolicy',
+          entityId: updated.id,
+          correlationId,
+          metadataJson: { code: updated.code },
+        },
+      });
+      return updated;
+    });
+    this.sseService.emit({ module: 'M04', event: 'leave.policy.updated' });
+    return this.toLeavePolicyDto(saved);
+  }
+
+  async requestCancellation(
+    auth: AuthContext,
+    requestId: string,
+    rawBody: unknown,
+    correlationId: string,
+  ): Promise<LeaveRequestDetailDto> {
+    const dto = cancelLeaveRequestSchema.parse(rawBody);
+    const current = await this.prisma.leaveRequest.findFirst({
+      where: { id: requestId, deletedAt: null },
+      include: REQUEST_ROW_INCLUDE,
+    });
+    if (!current) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Leave request not found.',
+      });
+    }
+    this.assertCanReadOrMutateRequest(
+      auth,
+      current,
+      auth.permissionMap.has('leave:request:cancel')
+        ? 'leave:request:cancel'
+        : 'leave:request:create',
+    );
+    if (current.status !== LeaveRequestStatus.APPROVED) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_STATE_TRANSITION',
+        message:
+          'Cancellation workflow applies only to APPROVED requests; use cancel directly otherwise.',
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`m04-leave:${current.employeeId}`}))`;
+      const fresh = await tx.leaveRequest.findUniqueOrThrow({ where: { id: current.id } });
+      if (fresh.status !== LeaveRequestStatus.APPROVED) {
+        throw new ConflictException({
+          code: 'CONFLICT_STATE',
+          message: `Leave request is already in status ${fresh.status}.`,
+        });
+      }
+      const wf = await this.approvalEngine.startWorkflowInTx(tx, {
+        requestType: ApprovalRequestType.LEAVE_REQUEST,
+        definitionCode: 'WF_LEAVE_CANCELLATION_DEFAULT',
+        subjectType: 'LeaveCancellationRequest',
+        subjectId: current.id,
+        subjectCode: `${current.requestCode}-CANCEL`,
+        titleLo: `ຂໍຍົກເລີກການລາ ${current.requestCode}`,
+        titleEn: `Leave Cancellation Request ${current.requestCode}`,
+        summaryLo: dto.reason,
+        summaryEn: dto.reason,
+        departmentId: current.departmentId,
+        requesterUserId: auth.userId,
+        requesterEmployeeId: current.employeeId,
+        contextJson: { totalDays: Number(current.totalDays), reason: dto.reason },
+        correlationId,
+      });
+      await tx.leaveRequest.update({
+        where: { id: current.id },
+        data: {
+          status: LeaveRequestStatus.CANCELLATION_PENDING,
+          cancellationReason: dto.reason,
+          cancellationWorkflowInstanceId: wf.instance.id,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: auth.userId,
+          actorRole: auth.roleCodes[0] ?? null,
+          moduleCode: 'M04',
+          action: 'LEAVE_CANCELLATION_REQUESTED',
+          entityType: 'LeaveRequest',
+          entityId: current.id,
+          correlationId,
+          metadataJson: { requestCode: current.requestCode, reason: dto.reason },
+        },
+      });
+    });
+
+    this.sseService.emit({
+      module: 'M04',
+      event: 'leave.request.updated',
+      departmentId: current.departmentId,
+    });
+    return this.getRequestDetail(auth, current.id);
+  }
+
+  async listEntitlements(
+    auth: AuthContext,
+    params: { year?: number; employeeId?: string; departmentId?: string } = {},
+  ): Promise<LeaveEntitlementDto[]> {
+    const year = params.year ?? Number(getTodayVientianeDateStr().slice(0, 4));
+    const { appliedScope, allowedDepartmentIds } = this.scopeAuth.assertDepartmentFilterAllowed(
+      auth,
+      'leave:request:view',
+      params.departmentId,
+    );
+    const isSuperAdmin = auth.roleCodes.includes('SUPER_ADMIN');
+
+    let employeeWhere: Prisma.EmployeeWhereInput = { deletedAt: null };
+    if (params.employeeId) {
+      if (params.employeeId !== auth.employeeId && !isSuperAdmin && appliedScope === 'OWN') {
+        throw new ForbiddenException({
+          code: 'RBAC_SCOPE_DENIED',
+          messageKey: 'errors.rbac.ownScopeDenied',
+          message: 'Cannot read another employee leave entitlements under OWN scope.',
+        });
+      }
+      employeeWhere = { ...employeeWhere, id: params.employeeId };
+    } else if (!isSuperAdmin) {
+      if (appliedScope === 'DEPARTMENT') {
+        employeeWhere = {
+          ...employeeWhere,
+          departmentId: allowedDepartmentIds ? { in: allowedDepartmentIds } : undefined,
+        };
+      } else if (appliedScope === 'OWN') {
+        if (!auth.employeeId) return [];
+        employeeWhere = { ...employeeWhere, id: auth.employeeId };
+      }
+    }
+    if (params.departmentId) {
+      employeeWhere = { ...employeeWhere, departmentId: params.departmentId };
+    }
+
+    const rows = await this.prisma.leaveEntitlement.findMany({
+      where: { year, employee: employeeWhere },
+      include: {
+        employee: {
+          select: {
+            employeeCode: true,
+            fullNameLo: true,
+            fullNameEn: true,
+            department: { select: { code: true } },
+          },
+        },
+        leaveType: { select: { code: true, nameLo: true, nameEn: true } },
+      },
+      orderBy: [{ employee: { employeeCode: 'asc' } }, { year: 'desc' }],
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      employeeId: r.employeeId,
+      employeeCode: r.employee.employeeCode,
+      employeeNameLo: r.employee.fullNameLo,
+      employeeNameEn: r.employee.fullNameEn,
+      departmentCode: r.employee.department.code,
+      leaveTypeId: r.leaveTypeId,
+      leaveTypeCode: r.leaveType.code,
+      leaveTypeNameLo: r.leaveType.nameLo,
+      leaveTypeNameEn: r.leaveType.nameEn,
+      leavePolicyId: r.leavePolicyId,
+      year: r.year,
+      entitledDays: Number(r.entitledDays),
+      carriedOverDays: Number(r.carriedOverDays),
+      expiredDays: Number(r.expiredDays),
+      validFromLocal: r.validFromLocal,
+      expiresAtLocal: r.expiresAtLocal,
+      status: r.status,
+      note: r.note,
+      createdAtUtc: r.createdAt.toISOString(),
+    }));
+  }
+
+  async createEntitlement(
+    auth: AuthContext,
+    rawBody: unknown,
+    correlationId: string,
+  ): Promise<LeaveEntitlementDto> {
+    const dto = createLeaveEntitlementSchema.parse(rawBody);
+    const { allowedDepartmentIds } = this.scopeAuth.assertDepartmentFilterAllowed(
+      auth,
+      'leave:policy:manage',
+    );
+    const emp = await this.prisma.employee.findFirst({
+      where: { id: dto.employeeId, deletedAt: null },
+      include: { department: { select: { code: true } } },
+    });
+    if (!emp) {
+      throw new NotFoundException({ code: 'RESOURCE_NOT_FOUND', message: 'Employee not found.' });
+    }
+    if (allowedDepartmentIds && !allowedDepartmentIds.includes(emp.departmentId)) {
+      throw new ForbiddenException({
+        code: 'RBAC_DEPARTMENT_DENIED',
+        messageKey: 'errors.rbac.departmentScopeDenied',
+        message: 'Employee outside authorized department scope.',
+      });
+    }
+    const lt = await this.prisma.leaveType.findUnique({ where: { id: dto.leaveTypeId } });
+    if (!lt) {
+      throw new NotFoundException({ code: 'RESOURCE_NOT_FOUND', message: 'Leave type not found.' });
+    }
+
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`m04-leave:${emp.id}`}))`;
+      const ent = await tx.leaveEntitlement.upsert({
+        where: {
+          employeeId_leaveTypeId_year: {
+            employeeId: emp.id,
+            leaveTypeId: lt.id,
+            year: dto.year,
+          },
+        },
+        update: {
+          leavePolicyId: dto.leavePolicyId ?? null,
+          entitledDays: dto.entitledDays,
+          carriedOverDays: dto.carriedOverDays,
+          validFromLocal: dto.validFromLocal,
+          expiresAtLocal: dto.expiresAtLocal ?? null,
+          grantedByUserId: auth.userId,
+          status: 'ACTIVE',
+          note: dto.note ?? null,
+        },
+        create: {
+          employeeId: emp.id,
+          leaveTypeId: lt.id,
+          leavePolicyId: dto.leavePolicyId ?? null,
+          year: dto.year,
+          entitledDays: dto.entitledDays,
+          carriedOverDays: dto.carriedOverDays,
+          expiredDays: 0,
+          validFromLocal: dto.validFromLocal,
+          expiresAtLocal: dto.expiresAtLocal ?? null,
+          grantedByUserId: auth.userId,
+          status: 'ACTIVE',
+          note: dto.note ?? null,
+        },
+      });
+
+      const existingBal = await tx.leaveBalance.findUnique({
+        where: {
+          employeeId_leaveTypeId_year: {
+            employeeId: emp.id,
+            leaveTypeId: lt.id,
+            year: dto.year,
+          },
+        },
+      });
+      if (existingBal) {
+        const nextAvail = computeAvailableBalanceDays({
+          entitledDays: dto.entitledDays,
+          carriedOverDays: dto.carriedOverDays,
+          accruedDays: Number(existingBal.accruedDays),
+          adjustedDays: Number(existingBal.adjustedDays),
+          expiredDays: Number(existingBal.expiredDays),
+          pendingDays: Number(existingBal.pendingDays),
+          usedDays: Number(existingBal.usedDays),
+        });
+        await tx.leaveBalance.update({
+          where: { id: existingBal.id },
+          data: {
+            entitledDays: dto.entitledDays,
+            carriedOverDays: dto.carriedOverDays,
+            expiresAtLocal: dto.expiresAtLocal ?? existingBal.expiresAtLocal,
+          },
+        });
+        await tx.leaveBalanceLedger.create({
+          data: {
+            leaveBalanceId: existingBal.id,
+            txType: LeaveLedgerTxType.GRANT,
+            deltaDays:
+              dto.entitledDays +
+              dto.carriedOverDays -
+              Number(existingBal.entitledDays) -
+              Number(existingBal.carriedOverDays),
+            balanceAfterDays: nextAvail,
+            reason: dto.note ?? `Updated ${dto.year} entitlement`,
+            actorUserId: auth.userId,
+          },
+        });
+      } else {
+        const createdBal = await tx.leaveBalance.create({
+          data: {
+            employeeId: emp.id,
+            leaveTypeId: lt.id,
+            year: dto.year,
+            entitledDays: dto.entitledDays,
+            carriedOverDays: dto.carriedOverDays,
+            accruedDays: 0,
+            adjustedDays: 0,
+            expiredDays: 0,
+            pendingDays: 0,
+            usedDays: 0,
+            expiresAtLocal: dto.expiresAtLocal ?? `${dto.year}-12-31`,
+          },
+        });
+        await tx.leaveBalanceLedger.create({
+          data: {
+            leaveBalanceId: createdBal.id,
+            txType: LeaveLedgerTxType.GRANT,
+            deltaDays: dto.entitledDays + dto.carriedOverDays,
+            balanceAfterDays: dto.entitledDays + dto.carriedOverDays,
+            reason: dto.note ?? `Granted ${dto.year} entitlement (${lt.code})`,
+            actorUserId: auth.userId,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: auth.userId,
+          actorRole: auth.roleCodes[0] ?? null,
+          moduleCode: 'M04',
+          action: 'LEAVE_ENTITLEMENT_GRANTED',
+          entityType: 'LeaveEntitlement',
+          entityId: ent.id,
+          correlationId,
+          metadataJson: { employeeId: emp.id, year: dto.year, entitledDays: dto.entitledDays },
+        },
+      });
+      return ent;
+    });
+
+    this.sseService.emit({ module: 'M04', event: 'leave.balance.updated' });
+    return {
+      id: saved.id,
+      employeeId: emp.id,
+      employeeCode: emp.employeeCode,
+      employeeNameLo: emp.fullNameLo,
+      employeeNameEn: emp.fullNameEn,
+      departmentCode: emp.department.code,
+      leaveTypeId: lt.id,
+      leaveTypeCode: lt.code,
+      leaveTypeNameLo: lt.nameLo,
+      leaveTypeNameEn: lt.nameEn,
+      leavePolicyId: saved.leavePolicyId,
+      year: saved.year,
+      entitledDays: Number(saved.entitledDays),
+      carriedOverDays: Number(saved.carriedOverDays),
+      expiredDays: Number(saved.expiredDays),
+      validFromLocal: saved.validFromLocal,
+      expiresAtLocal: saved.expiresAtLocal,
+      status: saved.status,
+      note: saved.note,
+      createdAtUtc: saved.createdAt.toISOString(),
+    };
+  }
+
+  async expireEntitlementsSweep(
+    auth: AuthContext,
+    rawBody: unknown,
+    correlationId: string,
+  ): Promise<{ expiredCount: number; asOfDateLocal: string }> {
+    const dto = expireLeaveEntitlementsSchema.parse(rawBody ?? {});
+    const asOfDateLocal = dto.asOfDateLocal ?? getTodayVientianeDateStr();
+    const { allowedDepartmentIds } = this.scopeAuth.assertDepartmentFilterAllowed(
+      auth,
+      'leave:policy:manage',
+    );
+
+    const dueRows = await this.prisma.leaveEntitlement.findMany({
+      where: {
+        status: 'ACTIVE',
+        expiresAtLocal: { lt: asOfDateLocal },
+        ...(dto.year ? { year: dto.year } : {}),
+        ...(allowedDepartmentIds
+          ? { employee: { departmentId: { in: allowedDepartmentIds } } }
+          : {}),
+      },
+    });
+
+    let expiredCount = 0;
+    for (const ent of dueRows) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`m04-leave:${ent.employeeId}`}))`;
+        const fresh = await tx.leaveEntitlement.findUnique({ where: { id: ent.id } });
+        if (!fresh || fresh.status !== 'ACTIVE') return;
+
+        const bal = await tx.leaveBalance.findUnique({
+          where: {
+            employeeId_leaveTypeId_year: {
+              employeeId: fresh.employeeId,
+              leaveTypeId: fresh.leaveTypeId,
+              year: fresh.year,
+            },
+          },
+        });
+        let expirableDays = 0;
+        if (bal) {
+          const avail = computeAvailableBalanceDays({
+            entitledDays: Number(bal.entitledDays),
+            carriedOverDays: Number(bal.carriedOverDays),
+            accruedDays: Number(bal.accruedDays),
+            adjustedDays: Number(bal.adjustedDays),
+            expiredDays: Number(bal.expiredDays),
+            pendingDays: Number(bal.pendingDays),
+            usedDays: Number(bal.usedDays),
+          });
+          expirableDays = Math.max(0, Number(avail.toFixed(2)));
+          const nextExpired = Number((Number(bal.expiredDays) + expirableDays).toFixed(2));
+          await tx.leaveBalance.update({
+            where: { id: bal.id },
+            data: { expiredDays: nextExpired },
+          });
+          if (expirableDays > 0) {
+            await tx.leaveBalanceLedger.create({
+              data: {
+                leaveBalanceId: bal.id,
+                txType: LeaveLedgerTxType.EXPIRE,
+                deltaDays: -expirableDays,
+                balanceAfterDays: 0,
+                reason: `Entitlement expired as of ${asOfDateLocal} (expiresAtLocal=${fresh.expiresAtLocal})`,
+                actorUserId: auth.userId,
+              },
+            });
+          }
+        }
+        await tx.leaveEntitlement.update({
+          where: { id: fresh.id },
+          data: { status: 'EXPIRED', expiredDays: expirableDays },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorUserId: auth.userId,
+            actorRole: auth.roleCodes[0] ?? null,
+            moduleCode: 'M04',
+            action: 'LEAVE_ENTITLEMENT_EXPIRED',
+            entityType: 'LeaveEntitlement',
+            entityId: fresh.id,
+            correlationId,
+            metadataJson: { asOfDateLocal, expiredDays: expirableDays },
+          },
+        });
+        expiredCount += 1;
+      });
+    }
+
+    this.sseService.emit({ module: 'M04', event: 'leave.balance.updated' });
+    return { expiredCount, asOfDateLocal };
+  }
+
+  async listTransactions(
+    auth: AuthContext,
+    params: { employeeId?: string; departmentId?: string; limit?: number } = {},
+  ): Promise<LeaveBalanceLedgerDto[]> {
+    const { appliedScope, allowedDepartmentIds } = this.scopeAuth.assertDepartmentFilterAllowed(
+      auth,
+      'leave:request:view',
+      params.departmentId,
+    );
+    const isSuperAdmin = auth.roleCodes.includes('SUPER_ADMIN');
+    let empWhere: Prisma.EmployeeWhereInput = { deletedAt: null };
+    if (params.employeeId) {
+      if (params.employeeId !== auth.employeeId && !isSuperAdmin && appliedScope === 'OWN') {
+        throw new ForbiddenException({
+          code: 'RBAC_SCOPE_DENIED',
+          messageKey: 'errors.rbac.ownScopeDenied',
+          message: 'Cannot access another employee ledger under OWN scope.',
+        });
+      }
+      empWhere = { ...empWhere, id: params.employeeId };
+    } else if (!isSuperAdmin) {
+      if (appliedScope === 'DEPARTMENT') {
+        empWhere = {
+          ...empWhere,
+          departmentId: allowedDepartmentIds ? { in: allowedDepartmentIds } : undefined,
+        };
+      } else if (appliedScope === 'OWN') {
+        if (!auth.employeeId) return [];
+        empWhere = { ...empWhere, id: auth.employeeId };
+      }
+    }
+    if (params.departmentId) {
+      empWhere = { ...empWhere, departmentId: params.departmentId };
+    }
+
+    const rows = await this.prisma.leaveBalanceLedger.findMany({
+      where: { leaveBalance: { employee: empWhere } },
+      include: {
+        leaveRequest: { select: { requestCode: true } },
+        actorUser: { select: { displayNameLo: true, displayNameEn: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(200, params.limit ?? 50),
+    });
+    return rows.map((l) => ({
+      id: l.id,
+      leaveBalanceId: l.leaveBalanceId,
+      leaveRequestId: l.leaveRequestId,
+      requestCode: l.leaveRequest?.requestCode ?? null,
+      txType: l.txType as LeaveBalanceLedgerDto['txType'],
+      deltaDays: Number(l.deltaDays),
+      balanceAfterDays: Number(l.balanceAfterDays),
+      reason: l.reason,
+      actorDisplayName: l.actorUser ? l.actorUser.displayNameEn || l.actorUser.displayNameLo : null,
+      createdAtUtc: l.createdAt.toISOString(),
+    }));
+  }
+
+  async listHolidayCalendars(year?: number): Promise<HolidayCalendarDto[]> {
+    const rows = await this.prisma.holidayCalendar.findMany({
+      where: year ? { year } : undefined,
+      include: {
+        department: { select: { code: true } },
+        _count: { select: { holidays: true } },
+      },
+      orderBy: [{ year: 'desc' }, { code: 'asc' }],
+    });
+    return rows.map((c) => ({
+      id: c.id,
+      code: c.code,
+      year: c.year,
+      nameLo: c.nameLo,
+      nameEn: c.nameEn,
+      departmentId: c.departmentId,
+      departmentCode: c.department?.code ?? null,
+      timezone: c.timezone,
+      isDefault: c.isDefault,
+      isActive: c.isActive,
+      holidaysCount: c._count.holidays,
+    }));
+  }
+
+  async createHolidayCalendar(
+    auth: AuthContext,
+    rawBody: unknown,
+    correlationId: string,
+  ): Promise<HolidayCalendarDto> {
+    const dto = createHolidayCalendarSchema.parse(rawBody);
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const dup = await tx.holidayCalendar.findUnique({ where: { code: dto.code } });
+      if (dup) {
+        throw new ConflictException({
+          code: 'DUPLICATE_RESOURCE',
+          message: `Holiday calendar "${dto.code}" already exists.`,
+        });
+      }
+      const created = await tx.holidayCalendar.create({
+        data: {
+          code: dto.code,
+          year: dto.year,
+          nameLo: dto.nameLo,
+          nameEn: dto.nameEn,
+          departmentId: dto.departmentId ?? null,
+          timezone: 'Asia/Vientiane',
+          isDefault: dto.isDefault,
+          isActive: dto.isActive,
+        },
+        include: {
+          department: { select: { code: true } },
+          _count: { select: { holidays: true } },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: auth.userId,
+          actorRole: auth.roleCodes[0] ?? null,
+          moduleCode: 'M04',
+          action: 'HOLIDAY_CALENDAR_CREATED',
+          entityType: 'HolidayCalendar',
+          entityId: created.id,
+          correlationId,
+          metadataJson: { code: created.code, year: created.year },
+        },
+      });
+      return created;
+    });
+    return {
+      id: saved.id,
+      code: saved.code,
+      year: saved.year,
+      nameLo: saved.nameLo,
+      nameEn: saved.nameEn,
+      departmentId: saved.departmentId,
+      departmentCode: saved.department?.code ?? null,
+      timezone: saved.timezone,
+      isDefault: saved.isDefault,
+      isActive: saved.isActive,
+      holidaysCount: saved._count.holidays,
+    };
+  }
+
+  async getPayrollIntegrationRecords(
+    auth: AuthContext,
+    params: { from: string; to: string; departmentId?: string },
+  ): Promise<PayrollLeaveIntegrationRecordDto[]> {
+    const { appliedScope, allowedDepartmentIds } = this.scopeAuth.assertDepartmentFilterAllowed(
+      auth,
+      'leave:request:view',
+      params.departmentId,
+    );
+    const isSuperAdmin = auth.roleCodes.includes('SUPER_ADMIN');
+    let deptWhere: Prisma.LeaveRequestWhereInput = {};
+    if (params.departmentId) {
+      deptWhere = { departmentId: params.departmentId };
+    } else if (!isSuperAdmin && appliedScope === 'DEPARTMENT') {
+      deptWhere = { departmentId: { in: allowedDepartmentIds ?? [] } };
+    } else if (!isSuperAdmin && appliedScope === 'OWN') {
+      deptWhere = { employeeId: auth.employeeId ?? '00000000-0000-0000-0000-000000000000' };
+    }
+
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: {
+        deletedAt: null,
+        status: LeaveRequestStatus.APPROVED,
+        ...deptWhere,
+        startDateLocal: { lte: params.to },
+        endDateLocal: { gte: params.from },
+      },
+      include: {
+        employee: { select: { employeeCode: true } },
+        department: { select: { code: true } },
+        leaveType: { select: { code: true, isPaid: true } },
+      },
+      orderBy: [{ startDateLocal: 'asc' }, { requestCode: 'asc' }],
+    });
+
+    return rows.map((r) => ({
+      requestId: r.id,
+      requestCode: r.requestCode,
+      employeeId: r.employeeId,
+      employeeCode: r.employee.employeeCode,
+      departmentCode: r.department.code,
+      leaveTypeCode: r.leaveType.code,
+      isPaid: r.leaveType.isPaid,
+      startDateLocal: r.startDateLocal,
+      endDateLocal: r.endDateLocal,
+      totalDays: Number(r.totalDays),
+      ratePolicyStatus: 'CONFIGURED_BY_LEAVE_TYPE',
+    }));
   }
 }

@@ -25,6 +25,7 @@ import type { AuthContext } from '../../platform/security/auth.decorators';
 import { ScopeAuthorizationService } from '../../platform/security/scope-authorization.service';
 import { ApprovalsDashboardService } from '../approvals/approvals-dashboard.service';
 import { AttendanceService } from '../attendance/attendance.service';
+import { OvertimeService } from '../attendance/overtime.service';
 import { DocumentsDashboardService } from '../documents/documents-dashboard.service';
 import { HrKpiService } from '../hr/hr-kpi.service';
 import { HrService } from '../hr/hr.service';
@@ -51,6 +52,7 @@ export class ReportsDataService {
     @Inject(HrKpiService) private readonly hrKpiService: HrKpiService,
     @Inject(LeaveDashboardService) private readonly leaveDashboardService: LeaveDashboardService,
     @Inject(AttendanceService) private readonly attendanceService: AttendanceService,
+    @Inject(OvertimeService) private readonly overtimeService: OvertimeService,
     @Inject(DocumentsDashboardService)
     private readonly documentsDashboardService: DocumentsDashboardService,
     @Inject(TasksDashboardService) private readonly tasksDashboardService: TasksDashboardService,
@@ -524,6 +526,15 @@ export class ReportsDataService {
 
       case 'RPT-AUDIT-SECURITY':
         return this.securityService.getReportRowsForM13(params);
+
+      case 'RPT-LEAVE-BALANCE':
+        return this.leaveDashboardService.getBalanceReportRowsForM13(params);
+
+      case 'RPT-LEAVE-PENDING':
+        return this.leaveDashboardService.getPendingReportRowsForM13(params);
+
+      case 'RPT-OVERTIME-SUMMARY':
+        return this.overtimeService.getReportRowsForM13(params);
 
       default:
         throw new NotFoundException({

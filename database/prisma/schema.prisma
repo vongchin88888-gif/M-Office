@@ -332,6 +332,7 @@ enum LeaveRequestStatus {
   PENDING_APPROVAL
   RETURNED
   APPROVED
+  CANCELLATION_PENDING
   REJECTED
   CANCELLED
 }
@@ -345,6 +346,30 @@ enum LeaveLedgerTxType {
   DEDUCT
   ADJUSTMENT
   REVERSAL
+  EXPIRE
+  REFUND
+}
+
+enum LeaveEntitlementStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum OvertimeRequestStatus {
+  DRAFT
+  PENDING_APPROVAL
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum OvertimeCategory {
+  WEEKDAY_AFTER_SHIFT
+  WEEKEND_OFF_DAY
+  PUBLIC_HOLIDAY
+  UNSPECIFIED
 }
 
 enum KpiCycleStatus {
@@ -439,6 +464,8 @@ model Department {
   vehicleRequests          VehicleRequest[]
   leavePolicies            LeavePolicy[]
   leaveRequests            LeaveRequest[]
+  holidayCalendars         HolidayCalendar[]
+  overtimeRequests         OvertimeRequest[]
   kpiCycles                KpiCycle[]
   kpiMetricTemplates       KpiMetricTemplate[]
   kpiEvaluations           KpiEvaluation[]
@@ -547,8 +574,10 @@ model Employee {
   driverProfile              Driver?
   vehicleRequests            VehicleRequest[]
   leaveBalances              LeaveBalance[]
+  leaveEntitlements          LeaveEntitlement[]
   leaveRequests              LeaveRequest[]             @relation("LeaveRequestEmployee")
   leaveDelegations           LeaveRequest[]             @relation("LeaveRequestDelegate")
+  overtimeRequests           OvertimeRequest[]          @relation("OvertimeRequestEmployee")
   kpiEvaluations             KpiEvaluation[]            @relation("KpiEvaluationEmployee")
   reviewedKpiEvaluations     KpiEvaluation[]            @relation("KpiEvaluationReviewer")
   user                  User?
@@ -665,6 +694,10 @@ model User {
   leaveRequestsRequested         LeaveRequest[]              @relation("LeaveRequestRequesterUser")
   leaveRequestsCancelled         LeaveRequest[]              @relation("LeaveRequestCancellerUser")
   leaveBalanceLedgerActions      LeaveBalanceLedger[]        @relation("LeaveLedgerActor")
+  leavePoliciesApproved          LeavePolicy[]               @relation("LeavePolicyApprover")
+  leaveEntitlementsGranted       LeaveEntitlement[]          @relation("LeaveEntitlementGrantor")
+  overtimeRequestsRequested      OvertimeRequest[]           @relation("OvertimeRequesterUser")
+  overtimeRequestsVerified       OvertimeRequest[]           @relation("OvertimeVerifierUser")
   kpiCyclesCreated               KpiCycle[]                  @relation("KpiCycleCreator")
 
   @@index([isActive, isLocked, isDevOnly])
@@ -1104,8 +1137,29 @@ model EmployeeShift {
   @@map("employee_shifts")
 }
 
+model HolidayCalendar {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique @db.VarChar(32)
+  year         Int
+  nameLo       String   @map("name_lo") @db.VarChar(200)
+  nameEn       String   @map("name_en") @db.VarChar(200)
+  departmentId String?  @map("department_id") @db.Uuid
+  timezone     String   @default("Asia/Vientiane") @db.VarChar(64)
+  isDefault    Boolean  @default(false) @map("is_default")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  holidays   Holiday[]
+
+  @@index([year, isActive])
+  @@map("holiday_calendars")
+}
+
 model Holiday {
   id           String       @id @default(uuid()) @db.Uuid
+  calendarId   String?      @map("calendar_id") @db.Uuid
   holidayDate  DateTime     @map("holiday_date") @db.Date
   year         Int
   nameLo       String       @map("name_lo") @db.VarChar(200)
@@ -1118,10 +1172,12 @@ model Holiday {
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  calendar   HolidayCalendar? @relation(fields: [calendarId], references: [id], onDelete: SetNull)
+  department Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   @@index([holidayDate, isActive])
   @@index([year, scope])
+  @@index([calendarId])
   @@map("holidays")
 }
 
@@ -1541,6 +1597,8 @@ model WorkflowInstance {
   attendanceCorrections AttendanceCorrection[] @relation("AttendanceCorrectionWorkflow")
   documents             Document[]             @relation("DocumentWorkflow")
   leaveRequests         LeaveRequest[]         @relation("LeaveRequestWorkflow")
+  leaveCancelRequests   LeaveRequest[]         @relation("LeaveCancelWorkflow")
+  overtimeRequests      OvertimeRequest[]      @relation("OvertimeRequestWorkflow")
   kpiEvaluations        KpiEvaluation[]        @relation("KpiEvaluationWorkflow")
 
   @@unique([subjectType, subjectId])
@@ -2975,9 +3033,10 @@ model LeaveType {
   createdAt                   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  policies LeavePolicy[]
-  balances LeaveBalance[]
-  requests LeaveRequest[]
+  policies     LeavePolicy[]
+  entitlements LeaveEntitlement[]
+  balances     LeaveBalance[]
+  requests     LeaveRequest[]
 
   @@index([isActive, sortOrder])
   @@map("leave_types")
@@ -2996,29 +3055,69 @@ model LeavePolicy {
   minTenureMonths             Int              @default(0) @map("min_tenure_months")
   requiresAttachmentAfterDays Int?             @map("requires_attachment_after_days")
   effectiveFromYear           Int              @default(2026) @map("effective_from_year")
-  isActive                    Boolean          @default(true) @map("is_active")
+  carryoverExpiryMonth        Int?             @map("carryover_expiry_month")
+  carryoverExpiryDay          Int?             @map("carryover_expiry_day")
+  entitlementExpiresOn        String?          @map("entitlement_expires_on") @db.VarChar(10)
+  isPlaceholder               Boolean          @default(true) @map("is_placeholder")
+  isApprovedPolicy            Boolean          @default(false) @map("is_approved_policy")
+  approvedByUserId            String?          @map("approved_by_user_id") @db.Uuid
+  approvedAtUtc               DateTime?        @map("approved_at_utc") @db.Timestamptz(6)
+  isActive                    Boolean          @default(false) @map("is_active")
   createdAt                   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  leaveType  LeaveType   @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
-  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  leaveType      LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  department     Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  approvedByUser User?              @relation("LeavePolicyApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  entitlements   LeaveEntitlement[]
 
   @@index([leaveTypeId, departmentId, isActive])
+  @@index([isApprovedPolicy, isActive])
   @@map("leave_policies")
 }
 
-model LeaveBalance {
-  id              String   @id @default(uuid()) @db.Uuid
-  employeeId      String   @map("employee_id") @db.Uuid
-  leaveTypeId     String   @map("leave_type_id") @db.Uuid
+model LeaveEntitlement {
+  id              String                 @id @default(uuid()) @db.Uuid
+  employeeId      String                 @map("employee_id") @db.Uuid
+  leaveTypeId     String                 @map("leave_type_id") @db.Uuid
+  leavePolicyId   String?                @map("leave_policy_id") @db.Uuid
   year            Int
-  entitledDays    Decimal  @default(0) @map("entitled_days") @db.Decimal(7, 2)
-  carriedOverDays Decimal  @default(0) @map("carried_over_days") @db.Decimal(7, 2)
-  accruedDays     Decimal  @default(0) @map("accrued_days") @db.Decimal(7, 2)
-  adjustedDays    Decimal  @default(0) @map("adjusted_days") @db.Decimal(7, 2)
-  pendingDays     Decimal  @default(0) @map("pending_days") @db.Decimal(7, 2)
-  usedDays        Decimal  @default(0) @map("used_days") @db.Decimal(7, 2)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  entitledDays    Decimal                @default(0) @map("entitled_days") @db.Decimal(7, 2)
+  carriedOverDays Decimal                @default(0) @map("carried_over_days") @db.Decimal(7, 2)
+  expiredDays     Decimal                @default(0) @map("expired_days") @db.Decimal(7, 2)
+  validFromLocal  String                 @map("valid_from_local") @db.VarChar(10)
+  expiresAtLocal  String?                @map("expires_at_local") @db.VarChar(10)
+  status          LeaveEntitlementStatus @default(ACTIVE)
+  grantedByUserId String?                @map("granted_by_user_id") @db.Uuid
+  note            String?                @db.VarChar(400)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee      Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType     LeaveType    @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  leavePolicy   LeavePolicy? @relation(fields: [leavePolicyId], references: [id], onDelete: SetNull)
+  grantedByUser User?        @relation("LeaveEntitlementGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@index([year, status, expiresAtLocal])
+  @@map("leave_entitlements")
+}
+
+model LeaveBalance {
+  id                      String   @id @default(uuid()) @db.Uuid
+  employeeId              String   @map("employee_id") @db.Uuid
+  leaveTypeId             String   @map("leave_type_id") @db.Uuid
+  year                    Int
+  entitledDays            Decimal  @default(0) @map("entitled_days") @db.Decimal(7, 2)
+  carriedOverDays         Decimal  @default(0) @map("carried_over_days") @db.Decimal(7, 2)
+  accruedDays             Decimal  @default(0) @map("accrued_days") @db.Decimal(7, 2)
+  adjustedDays            Decimal  @default(0) @map("adjusted_days") @db.Decimal(7, 2)
+  expiredDays             Decimal  @default(0) @map("expired_days") @db.Decimal(7, 2)
+  pendingDays             Decimal  @default(0) @map("pending_days") @db.Decimal(7, 2)
+  usedDays                Decimal  @default(0) @map("used_days") @db.Decimal(7, 2)
+  expiresAtLocal          String?  @map("expires_at_local") @db.VarChar(10)
+  carryoverExpiresAtLocal String?  @map("carryover_expires_at_local") @db.VarChar(10)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   employee  Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   leaveType LeaveType            @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
@@ -3065,23 +3164,25 @@ model LeaveRequest {
   reasonEn           String             @map("reason_en") @db.VarChar(500)
   delegateEmployeeId String?            @map("delegate_employee_id") @db.Uuid
   handoverNotes      String?            @map("handover_notes") @db.VarChar(1000)
-  status             LeaveRequestStatus @default(DRAFT)
-  workflowInstanceId String?            @map("workflow_instance_id") @db.Uuid
-  submittedAtUtc     DateTime?          @map("submitted_at_utc") @db.Timestamptz(6)
-  decidedAtUtc       DateTime?          @map("decided_at_utc") @db.Timestamptz(6)
-  cancelledAtUtc     DateTime?          @map("cancelled_at_utc") @db.Timestamptz(6)
-  cancelledByUserId  String?            @map("cancelled_by_user_id") @db.Uuid
-  cancellationReason String?            @map("cancellation_reason") @db.VarChar(400)
-  deletedAt          DateTime?          @map("deleted_at") @db.Timestamptz(6)
-  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status                         LeaveRequestStatus @default(DRAFT)
+  workflowInstanceId             String?            @map("workflow_instance_id") @db.Uuid
+  cancellationWorkflowInstanceId String?            @map("cancellation_workflow_instance_id") @db.Uuid
+  submittedAtUtc                 DateTime?          @map("submitted_at_utc") @db.Timestamptz(6)
+  decidedAtUtc                   DateTime?          @map("decided_at_utc") @db.Timestamptz(6)
+  cancelledAtUtc                 DateTime?          @map("cancelled_at_utc") @db.Timestamptz(6)
+  cancelledByUserId              String?            @map("cancelled_by_user_id") @db.Uuid
+  cancellationReason             String?            @map("cancellation_reason") @db.VarChar(400)
+  deletedAt                      DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  createdAt                      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  employee         Employee                 @relation("LeaveRequestEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
-  requesterUser    User                     @relation("LeaveRequestRequesterUser", fields: [requesterUserId], references: [id], onDelete: Restrict)
-  department       Department               @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  leaveType        LeaveType                @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
-  delegateEmployee Employee?                @relation("LeaveRequestDelegate", fields: [delegateEmployeeId], references: [id], onDelete: SetNull)
-  workflowInstance WorkflowInstance?        @relation("LeaveRequestWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  employee                     Employee                 @relation("LeaveRequestEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  requesterUser                User                     @relation("LeaveRequestRequesterUser", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  department                   Department               @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  leaveType                    LeaveType                @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  delegateEmployee             Employee?                @relation("LeaveRequestDelegate", fields: [delegateEmployeeId], references: [id], onDelete: SetNull)
+  workflowInstance             WorkflowInstance?        @relation("LeaveRequestWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  cancellationWorkflowInstance WorkflowInstance?        @relation("LeaveCancelWorkflow", fields: [cancellationWorkflowInstanceId], references: [id], onDelete: SetNull)
   cancelledByUser  User?                    @relation("LeaveRequestCancellerUser", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
   attachments      LeaveRequestAttachment[]
   ledgerEntries    LeaveBalanceLedger[]
@@ -3212,4 +3313,45 @@ model KpiEvaluationItem {
 
   @@index([evaluationId, sortOrder])
   @@map("kpi_evaluation_items")
+}
+
+model OvertimeRequest {
+  id                     String                @id @default(uuid()) @db.Uuid
+  requestCode            String                @unique @map("request_code") @db.VarChar(32)
+  employeeId             String                @map("employee_id") @db.Uuid
+  requesterUserId        String                @map("requester_user_id") @db.Uuid
+  departmentId           String                @map("department_id") @db.Uuid
+  overtimeDateLocal      String                @map("overtime_date_local") @db.VarChar(10)
+  startTimeLocal         String                @map("start_time_local") @db.VarChar(5)
+  endTimeLocal           String                @map("end_time_local") @db.VarChar(5)
+  requestedMinutes       Int                   @map("requested_minutes")
+  actualVerifiedMinutes  Int?                  @map("actual_verified_minutes")
+  approvedPayableMinutes Int?                  @map("approved_payable_minutes")
+  category               OvertimeCategory      @default(UNSPECIFIED)
+  reasonLo               String                @map("reason_lo") @db.VarChar(500)
+  reasonEn               String                @map("reason_en") @db.VarChar(500)
+  status                 OvertimeRequestStatus @default(DRAFT)
+  workflowInstanceId     String?               @map("workflow_instance_id") @db.Uuid
+  verifiedByUserId       String?               @map("verified_by_user_id") @db.Uuid
+  verifiedAtUtc          DateTime?             @map("verified_at_utc") @db.Timestamptz(6)
+  submittedAtUtc         DateTime?             @map("submitted_at_utc") @db.Timestamptz(6)
+  decidedAtUtc           DateTime?             @map("decided_at_utc") @db.Timestamptz(6)
+  cancelledAtUtc         DateTime?             @map("cancelled_at_utc") @db.Timestamptz(6)
+  cancellationReason     String?               @map("cancellation_reason") @db.VarChar(400)
+  payrollPolicyNote      String?               @map("payroll_policy_note") @db.VarChar(300)
+  deletedAt              DateTime?             @map("deleted_at") @db.Timestamptz(6)
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee         Employee          @relation("OvertimeRequestEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  requesterUser    User              @relation("OvertimeRequesterUser", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  department       Department        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  workflowInstance WorkflowInstance? @relation("OvertimeRequestWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  verifiedByUser   User?             @relation("OvertimeVerifierUser", fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, overtimeDateLocal, status])
+  @@index([departmentId, status, overtimeDateLocal])
+  @@index([workflowInstanceId])
+  @@index([deletedAt, createdAt])
+  @@map("overtime_requests")
 }

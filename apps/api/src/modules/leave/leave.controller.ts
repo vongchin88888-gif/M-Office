@@ -170,6 +170,138 @@ export class LeaveController {
     return { data, meta: this.meta(req) };
   }
 
+  @Post('policies/:id/approve')
+  @RequirePermissions('leave:policy:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve and activate a configured LHSE leave policy' })
+  async approvePolicy(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.leaveService.approvePolicy(auth, id, req.correlationId ?? 'unknown');
+    return { data, meta: this.meta(req) };
+  }
+
+  @Get('entitlements')
+  @RequirePermissions('leave:request:view')
+  @ApiOperation({ summary: 'List fiscal-year employee leave entitlements' })
+  async listEntitlements(
+    @CurrentUser() auth: AuthContext,
+    @Query('year') yearRaw: string | undefined,
+    @Query('employeeId') employeeId: string | undefined,
+    @Query('departmentId') departmentId: string | undefined,
+    @Req() req: RequestWithAuth,
+  ) {
+    const year = yearRaw ? Number(yearRaw) : undefined;
+    const data = await this.leaveService.listEntitlements(auth, {
+      year: Number.isFinite(year) ? year : undefined,
+      employeeId,
+      departmentId,
+    });
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('entitlements')
+  @RequirePermissions('leave:policy:manage')
+  @ApiOperation({ summary: 'Grant or update employee annual leave entitlement & carryover expiry' })
+  async createEntitlement(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.leaveService.createEntitlement(
+      auth,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('entitlements/expire-sweep')
+  @RequirePermissions('leave:policy:manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Run idempotent entitlement/carryover expiration sweep' })
+  async expireSweep(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.leaveService.expireEntitlementsSweep(
+      auth,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Get('transactions')
+  @RequirePermissions('leave:request:view')
+  @ApiOperation({ summary: 'Query immutable leave balance ledger transactions' })
+  async listTransactions(
+    @CurrentUser() auth: AuthContext,
+    @Query('employeeId') employeeId: string | undefined,
+    @Query('departmentId') departmentId: string | undefined,
+    @Query('limit') limitRaw: string | undefined,
+    @Req() req: RequestWithAuth,
+  ) {
+    const limit = limitRaw ? Number(limitRaw) : undefined;
+    const data = await this.leaveService.listTransactions(auth, {
+      employeeId,
+      departmentId,
+      limit: Number.isFinite(limit) ? limit : undefined,
+    });
+    return { data, meta: this.meta(req) };
+  }
+
+  @Get('holiday-calendars')
+  @RequirePermissions('leave:request:view')
+  @ApiOperation({ summary: 'List configured holiday calendars (Asia/Vientiane)' })
+  async listHolidayCalendars(
+    @Query('year') yearRaw: string | undefined,
+    @Req() req: RequestWithAuth,
+  ) {
+    const year = yearRaw ? Number(yearRaw) : undefined;
+    const data = await this.leaveService.listHolidayCalendars(
+      Number.isFinite(year) ? year : undefined,
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('holiday-calendars')
+  @RequirePermissions('leave:policy:manage')
+  @ApiOperation({ summary: 'Create configurable holiday calendar header' })
+  async createHolidayCalendar(
+    @CurrentUser() auth: AuthContext,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.leaveService.createHolidayCalendar(
+      auth,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Get('payroll-interface')
+  @RequirePermissions('leave:request:view')
+  @ApiOperation({ summary: 'Payroll-ready approved leave paid/unpaid breakdown records' })
+  async payrollInterface(
+    @CurrentUser() auth: AuthContext,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Query('departmentId') departmentId: string | undefined,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.leaveService.getPayrollIntegrationRecords(auth, {
+      from: from ?? '2026-01-01',
+      to: to ?? '2026-12-31',
+      departmentId,
+    });
+    return { data, meta: this.meta(req) };
+  }
+
   @Get('balances')
   @RequirePermissions('leave:request:view')
   @ApiOperation({ summary: 'List scoped employee leave balances for a calendar year' })
@@ -318,6 +450,25 @@ export class LeaveController {
     @Req() req: RequestWithAuth,
   ) {
     const data = await this.leaveService.cancelRequest(
+      auth,
+      id,
+      body,
+      req.correlationId ?? 'unknown',
+    );
+    return { data, meta: this.meta(req) };
+  }
+
+  @Post('requests/:id/cancel-request')
+  @RequireAnyPermissions('leave:request:cancel', 'leave:request:create')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Submit cancellation request workflow for an approved leave request' })
+  async requestCancellation(
+    @CurrentUser() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.leaveService.requestCancellation(
       auth,
       id,
       body,

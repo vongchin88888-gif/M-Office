@@ -461,8 +461,8 @@ export function calculateDailyAttendance(params: {
     };
   }
 
-  // 3. Approved Leave integration interface precedence
-  if (hasApprovedLeave) {
+  // 3. Approved Leave integration interface precedence (full-day vs partial AM/PM half-day)
+  if (hasApprovedLeave && approvedLeave!.portion === 'FULL') {
     return {
       scheduledStartUtc: bounds.scheduledStartUtc,
       scheduledEndUtc: bounds.scheduledEndUtc,
@@ -484,6 +484,113 @@ export function calculateDailyAttendance(params: {
       isBusinessTrip: false,
       isCorrected,
       notes: `${approvedLeave!.leaveTypeCode}: ${approvedLeave!.leaveTypeNameEn}`,
+    };
+  }
+
+  if (hasApprovedLeave && (approvedLeave!.portion === 'AM' || approvedLeave!.portion === 'PM')) {
+    const excusedMinutes = Math.floor(shift.standardWorkMinutes / 2);
+    const midpointMs = Math.floor(
+      (bounds.scheduledStartUtc.getTime() + bounds.scheduledEndUtc.getTime()) / 2,
+    );
+    const workHalfStartUtc =
+      approvedLeave!.portion === 'AM'
+        ? (bounds.breakEndUtc ?? new Date(midpointMs))
+        : bounds.scheduledStartUtc;
+    const workHalfEndUtc =
+      approvedLeave!.portion === 'PM'
+        ? (bounds.breakStartUtc ?? new Date(midpointMs))
+        : bounds.scheduledEndUtc;
+
+    if (!firstInUtc && !lastOutUtc) {
+      const beforeWorkHalfCutoff =
+        nowUtc.getTime() < workHalfStartUtc.getTime() + shift.graceLateMinutes * 60_000;
+      return {
+        scheduledStartUtc: bounds.scheduledStartUtc,
+        scheduledEndUtc: bounds.scheduledEndUtc,
+        evaluationCutoffUtc: bounds.evaluationCutoffUtc,
+        firstInUtc: null,
+        lastOutUtc: null,
+        breakMinutes: 0,
+        workedMinutes: 0,
+        regularMinutes: excusedMinutes,
+        lateMinutes: 0,
+        earlyLeaveMinutes: 0,
+        overtimeMinutes: 0,
+        rawPunchCount: windowPunches.length,
+        dedupedPunchCount: dedupedRaw.length,
+        status: beforeWorkHalfCutoff ? 'LEAVE' : 'ABSENT',
+        isScheduled: true,
+        hasApprovedLeave: true,
+        isHoliday: false,
+        isBusinessTrip: false,
+        isCorrected,
+        notes: `${approvedLeave!.leaveTypeCode} (${approvedLeave!.portion} leave approved)${beforeWorkHalfCutoff ? '' : ' — unexcused remaining half-day absent'}`,
+      };
+    }
+
+    if (onlyExplicitCheckout || (!firstInUtc && lastOutUtc) || (firstInUtc && !lastOutUtc)) {
+      const partialLate = firstInUtc
+        ? Math.max(0, Math.floor((firstInUtc.getTime() - workHalfStartUtc.getTime()) / 60_000))
+        : 0;
+      const effLate = partialLate > shift.graceLateMinutes ? partialLate : 0;
+      const missingCheckout =
+        onlyExplicitCheckout ||
+        (!firstInUtc && Boolean(lastOutUtc)) ||
+        nowUtc.getTime() >= bounds.missingCheckoutCutoffUtc.getTime();
+      return {
+        scheduledStartUtc: bounds.scheduledStartUtc,
+        scheduledEndUtc: bounds.scheduledEndUtc,
+        evaluationCutoffUtc: bounds.evaluationCutoffUtc,
+        firstInUtc,
+        lastOutUtc,
+        breakMinutes: 0,
+        workedMinutes: 0,
+        regularMinutes: excusedMinutes,
+        lateMinutes: effLate,
+        earlyLeaveMinutes: 0,
+        overtimeMinutes: 0,
+        rawPunchCount: windowPunches.length,
+        dedupedPunchCount: dedupedRaw.length,
+        status: missingCheckout ? 'MISSING_PUNCH' : effLate > 0 ? 'LATE' : 'PRESENT',
+        isScheduled: true,
+        hasApprovedLeave: true,
+        isHoliday: false,
+        isBusinessTrip: false,
+        isCorrected,
+        notes: `${approvedLeave!.leaveTypeCode} (${approvedLeave!.portion} leave approved)`,
+      };
+    }
+
+    const rawHalfLate = firstInUtc
+      ? Math.floor((firstInUtc.getTime() - workHalfStartUtc.getTime()) / 60_000)
+      : 0;
+    const halfLateMinutes = rawHalfLate > shift.graceLateMinutes ? rawHalfLate : 0;
+    const rawHalfEarly = lastOutUtc
+      ? Math.floor((workHalfEndUtc.getTime() - lastOutUtc.getTime()) / 60_000)
+      : 0;
+    const halfEarlyMinutes = rawHalfEarly > shift.graceEarlyLeaveMinutes ? rawHalfEarly : 0;
+
+    return {
+      scheduledStartUtc: bounds.scheduledStartUtc,
+      scheduledEndUtc: bounds.scheduledEndUtc,
+      evaluationCutoffUtc: bounds.evaluationCutoffUtc,
+      firstInUtc,
+      lastOutUtc,
+      breakMinutes,
+      workedMinutes,
+      regularMinutes: Math.min(shift.standardWorkMinutes, workedMinutes + excusedMinutes),
+      lateMinutes: halfLateMinutes,
+      earlyLeaveMinutes: halfEarlyMinutes,
+      overtimeMinutes,
+      rawPunchCount: windowPunches.length,
+      dedupedPunchCount: dedupedRaw.length,
+      status: halfLateMinutes > 0 ? 'LATE' : 'PRESENT',
+      isScheduled: true,
+      hasApprovedLeave: true,
+      isHoliday: false,
+      isBusinessTrip: false,
+      isCorrected,
+      notes: `${approvedLeave!.leaveTypeCode} (${approvedLeave!.portion} leave approved)`,
     };
   }
 

@@ -151,31 +151,43 @@ export class LeaveDashboardService {
       ...(query.leaveTypeId ? { leaveTypeId: query.leaveTypeId } : {}),
     };
 
-    const [allScopedRows, leaveTypes, policies, allBalancesInScope, myBalances, departments] =
-      await Promise.all([
-        this.prisma.leaveRequest.findMany({
-          where: baseWhere,
-          include: DASHBOARD_REQUEST_INCLUDE,
-          orderBy: { createdAt: 'desc' },
-        }),
-        this.leaveService.listLeaveTypes(false),
-        this.leaveService.listPolicies(),
-        this.leaveService.listBalances(auth, { year, departmentId: query.departmentId }),
-        auth.employeeId
-          ? this.leaveService.listBalances(auth, { year, employeeId: auth.employeeId })
-          : Promise.resolve([]),
-        this.prisma.department.findMany({
-          where: {
-            isActive: true,
-            ...(appliedScope === 'DEPARTMENT' &&
-            allowedDepartmentIds &&
-            !auth.roleCodes.includes('SUPER_ADMIN')
-              ? { id: { in: allowedDepartmentIds } }
-              : {}),
-          },
-          orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
-        }),
-      ]);
+    const [
+      allScopedRows,
+      leaveTypes,
+      policies,
+      allBalancesInScope,
+      myBalances,
+      entitlements,
+      recentTransactions,
+      holidayCalendars,
+      departments,
+    ] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where: baseWhere,
+        include: DASHBOARD_REQUEST_INCLUDE,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.leaveService.listLeaveTypes(false),
+      this.leaveService.listPolicies(),
+      this.leaveService.listBalances(auth, { year, departmentId: query.departmentId }),
+      auth.employeeId
+        ? this.leaveService.listBalances(auth, { year, employeeId: auth.employeeId })
+        : Promise.resolve([]),
+      this.leaveService.listEntitlements(auth, { year, departmentId: query.departmentId }),
+      this.leaveService.listTransactions(auth, { departmentId: query.departmentId, limit: 40 }),
+      this.leaveService.listHolidayCalendars(year),
+      this.prisma.department.findMany({
+        where: {
+          isActive: true,
+          ...(appliedScope === 'DEPARTMENT' &&
+          allowedDepartmentIds &&
+          !auth.roleCodes.includes('SUPER_ADMIN')
+            ? { id: { in: allowedDepartmentIds } }
+            : {}),
+        },
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      }),
+    ]);
 
     let totalRequests = 0;
     let pendingApprovalCount = 0;
@@ -384,6 +396,9 @@ export class LeaveDashboardService {
       },
       leaveTypes,
       policies,
+      entitlements,
+      recentTransactions,
+      holidayCalendars,
       myBalances,
       teamBalances: {
         items: allBalancesInScope.slice(0, 100),
@@ -576,6 +591,64 @@ export class LeaveDashboardService {
         totalDays: Number(r.totalDays),
         status: r.status,
       })),
+    };
+  }
+
+  async getBalanceReportRowsForM13(params: {
+    auth: AuthContext;
+    from?: string;
+    departmentId?: string;
+    locale: Locale;
+  }): Promise<{
+    appliedScope: DataScope;
+    rows: Array<Record<string, string | number | boolean | null>>;
+  }> {
+    const year = params.from
+      ? Number(params.from.slice(0, 4))
+      : Number(getTodayVientianeDateStr().slice(0, 4));
+    const { appliedScope } = this.scopeAuth.assertDepartmentFilterAllowed(
+      params.auth,
+      'leave:request:view',
+      params.departmentId,
+    );
+    const balances = await this.leaveService.listBalances(params.auth, {
+      year,
+      departmentId: params.departmentId,
+    });
+    return {
+      appliedScope,
+      rows: balances.map((b) => ({
+        employeeCode: b.employeeCode,
+        employeeName: params.locale === 'lo' ? b.employeeNameLo : b.employeeNameEn,
+        departmentCode: b.departmentCode,
+        leaveTypeCode: b.leaveTypeCode,
+        year: b.year,
+        entitledDays: b.entitledDays,
+        carriedOverDays: b.carriedOverDays,
+        pendingDays: b.pendingDays,
+        usedDays: b.usedDays,
+        expiredDays: b.expiredDays,
+        availableDays: b.availableDays,
+      })),
+    };
+  }
+
+  async getPendingReportRowsForM13(params: {
+    auth: AuthContext;
+    from?: string;
+    to?: string;
+    departmentId?: string;
+    locale: Locale;
+  }): Promise<{
+    appliedScope: DataScope;
+    rows: Array<Record<string, string | number | boolean | null>>;
+  }> {
+    const base = await this.getReportRowsForM13(params);
+    return {
+      appliedScope: base.appliedScope,
+      rows: base.rows.filter(
+        (r) => r.status === 'PENDING_APPROVAL' || r.status === 'CANCELLATION_PENDING',
+      ),
     };
   }
 

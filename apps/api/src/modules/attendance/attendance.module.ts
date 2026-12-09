@@ -12,10 +12,17 @@ import { DefaultApprovedLeaveAdapter } from './default-leave.adapter';
 import { DeviceIntegrationController } from './device-integration.controller';
 import { DeviceIntegrationService } from './device-integration.service';
 import { APPROVED_LEAVE_INTEGRATION } from './interfaces/approved-leave.port';
+import { OvertimeController } from './overtime.controller';
+import { OvertimeService } from './overtime.service';
 
 @Module({
   imports: [PlatformUiModule, ApprovalsModule, LeaveModule],
-  controllers: [AttendanceController, AttendanceDeviceController, DeviceIntegrationController],
+  controllers: [
+    AttendanceController,
+    OvertimeController,
+    AttendanceDeviceController,
+    DeviceIntegrationController,
+  ],
   providers: [
     AttendanceScheduleService,
     DefaultApprovedLeaveAdapter,
@@ -24,12 +31,14 @@ import { APPROVED_LEAVE_INTEGRATION } from './interfaces/approved-leave.port';
       useExisting: DefaultApprovedLeaveAdapter,
     },
     AttendanceService,
+    OvertimeService,
     AttendanceImportService,
     DeviceIntegrationService,
     AttendanceDeviceService,
   ],
   exports: [
     AttendanceService,
+    OvertimeService,
     AttendanceScheduleService,
     DeviceIntegrationService,
     AttendanceDeviceService,

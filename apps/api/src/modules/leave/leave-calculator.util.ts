@@ -149,6 +149,7 @@ export function computeAvailableBalanceDays(balance: {
   carriedOverDays: number;
   accruedDays: number;
   adjustedDays: number;
+  expiredDays?: number;
   pendingDays: number;
   usedDays: number;
 }): number {
@@ -157,6 +158,7 @@ export function computeAvailableBalanceDays(balance: {
     balance.carriedOverDays +
     balance.accruedDays +
     balance.adjustedDays -
+    (balance.expiredDays ?? 0) -
     balance.pendingDays -
     balance.usedDays;
   return Number(value.toFixed(2));

@@ -115,4 +115,18 @@ describe('leave-calculator.util', () => {
       }),
     ).toBe(12);
   });
+
+  it('subtracts expiredDays from available balance cleanly', () => {
+    expect(
+      computeAvailableBalanceDays({
+        entitledDays: 15,
+        carriedOverDays: 3,
+        accruedDays: 0,
+        adjustedDays: 0,
+        expiredDays: 2,
+        pendingDays: 1,
+        usedDays: 4,
+      }),
+    ).toBe(11);
+  });
 });

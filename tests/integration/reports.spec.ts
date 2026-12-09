@@ -707,8 +707,8 @@ describe('Phase 18 Reports & Analytics Center (M13): RBAC, ACLs, Grouping/Totals
     const dashRes = await authedJson(exec.token, 'GET', '/reports/dashboard');
     expect(dashRes.status).toBe(200);
     const dash = ((await dashRes.json()) as { data: ReportsDashboardPayload }).data;
-    expect(dash.templates.length).toBe(13);
-    expect(dash.kpis.availableReportsCount).toBe(13);
+    expect(dash.templates.length).toBe(16);
+    expect(dash.kpis.availableReportsCount).toBe(16);
 
     // 1. HR Directory: EXECUTIVE lacks hr:pii:read -> succeeds on non-PII columns; HR_MANAGER reads masked PII
     const hrRes = await authedJson(exec.token, 'POST', '/reports/preview', {

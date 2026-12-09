@@ -55,9 +55,9 @@ import { DataTable } from '@/components/dashboard/data-table';
 import { useUrlDashboardFilters } from '@/components/dashboard/use-url-filters';
 import { useWidgetPreferences } from '@/components/dashboard/use-widget-preferences';
 import { LeaveRequestModal } from '@/components/leave/leave-request-modal';
-import { ApiClientError, downloadProtectedExport, hrApi, leaveApi } from '@/lib/api';
+import { ApiClientError, attendanceApi, downloadProtectedExport, hrApi, leaveApi } from '@/lib/api';
 
-type LeaveTabKey = 'overview' | 'calendar' | 'balances' | 'policies';
+type LeaveTabKey = 'overview' | 'calendar' | 'balances' | 'entitlements' | 'policies' | 'holidays';
 
 function LeaveManagementInner() {
   const { locale, t, hasPermission, user } = useAppContext();
@@ -107,6 +107,35 @@ function LeaveManagementInner() {
 
   const [exporting, setExporting] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [actionNotice, setActionNotice] = React.useState<string | null>(null);
+  const [cancelReqTarget, setCancelReqTarget] = React.useState<LeaveRequestRowDto | null>(null);
+  const [cancelReqReason, setCancelReqReason] = React.useState('');
+
+  const [entitlementModalOpen, setEntitlementModalOpen] = React.useState(false);
+  const [entEmployeeId, setEntEmployeeId] = React.useState('');
+  const [entLeaveTypeId, setEntLeaveTypeId] = React.useState('');
+  const [entYear, setEntYear] = React.useState(todayLocal.slice(0, 4));
+  const [entDays, setEntDays] = React.useState('15');
+  const [entCarry, setEntCarry] = React.useState('0');
+  const [entValidFrom, setEntValidFrom] = React.useState(`${todayLocal.slice(0, 4)}-01-01`);
+  const [entExpiresAt, setEntExpiresAt] = React.useState(`${todayLocal.slice(0, 4)}-12-31`);
+  const [entNote, setEntNote] = React.useState('');
+
+  const [createPolicyOpen, setCreatePolicyOpen] = React.useState(false);
+  const [polCode, setPolCode] = React.useState('');
+  const [polLeaveTypeId, setPolLeaveTypeId] = React.useState('');
+  const [polNameLo, setPolNameLo] = React.useState('');
+  const [polNameEn, setPolNameEn] = React.useState('');
+  const [polQuota, setPolQuota] = React.useState('15');
+  const [polMaxCarry, setPolMaxCarry] = React.useState('5');
+  const [polAccrual, setPolAccrual] = React.useState<LeaveAccrualModeDto>('UPFRONT_ANNUAL');
+  const [polYear, setPolYear] = React.useState(todayLocal.slice(0, 4));
+
+  const [createCalOpen, setCreateCalOpen] = React.useState(false);
+  const [calCode, setCalCode] = React.useState('');
+  const [calYear, setCalYear] = React.useState(todayLocal.slice(0, 4));
+  const [calNameLo, setCalNameLo] = React.useState('');
+  const [calNameEn, setCalNameEn] = React.useState('');
 
   const canManagePolicy = hasPermission('leave:policy:manage');
   const canCreateRequest = hasPermission('leave:request:create');
@@ -141,7 +170,39 @@ function LeaveManagementInner() {
   const employeesQuery = useQuery({
     queryKey: ['hr-employees-picker'],
     queryFn: () => hrApi.employeesPicker(),
-    enabled: hasPermission('hr:employee:view') && (requestModalOpen || adjustOpen),
+    enabled:
+      hasPermission('hr:employee:view') && (requestModalOpen || adjustOpen || entitlementModalOpen),
+  });
+
+  const entitlementsQuery = useQuery({
+    queryKey: ['leave-entitlements', filters.departmentId, todayLocal.slice(0, 4)],
+    queryFn: () =>
+      leaveApi.listEntitlements({
+        departmentId: filters.departmentId || undefined,
+      }),
+    enabled: activeTab === 'entitlements' && hasPermission('leave:request:view'),
+  });
+
+  const transactionsQuery = useQuery({
+    queryKey: ['leave-transactions', filters.departmentId],
+    queryFn: () =>
+      leaveApi.listTransactions({
+        departmentId: filters.departmentId || undefined,
+        limit: 50,
+      }),
+    enabled: activeTab === 'entitlements' && hasPermission('leave:request:view'),
+  });
+
+  const holidayCalendarsQuery = useQuery({
+    queryKey: ['leave-holiday-calendars', todayLocal.slice(0, 4)],
+    queryFn: () => leaveApi.listHolidayCalendars(),
+    enabled: activeTab === 'holidays' && hasPermission('leave:request:view'),
+  });
+
+  const holidaysQuery = useQuery({
+    queryKey: ['leave-attendance-holidays', Number(todayLocal.slice(0, 4))],
+    queryFn: () => attendanceApi.holidays(Number(todayLocal.slice(0, 4))),
+    enabled: activeTab === 'holidays' && hasPermission('leave:request:view'),
   });
 
   const detailQuery = useQuery({
@@ -292,6 +353,124 @@ function LeaveManagementInner() {
     }
   };
 
+  const handleConfirmRequestCancellation = async () => {
+    if (!cancelReqTarget) return;
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await leaveApi.requestCancellation(cancelReqTarget.id, {
+        reason: cancelReqReason.trim() || 'Employee requested post-approval cancellation',
+      });
+      setCancelReqTarget(null);
+      setCancelReqReason('');
+      await refreshAll();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
+  const handleCreatePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    try {
+      await leaveApi.createPolicy({
+        code: polCode.trim().toUpperCase(),
+        leaveTypeId: polLeaveTypeId,
+        nameLo: polNameLo.trim(),
+        nameEn: polNameEn.trim(),
+        annualQuotaDays: Number(polQuota) || 0,
+        maxCarryoverDays: Number(polMaxCarry) || 0,
+        accrualMode: polAccrual,
+        effectiveFromYear: Number(polYear) || Number(todayLocal.slice(0, 4)),
+        isPlaceholder: false,
+        isApprovedPolicy: false,
+        isActive: false,
+      });
+      setCreatePolicyOpen(false);
+      setPolCode('');
+      setPolNameLo('');
+      setPolNameEn('');
+      await refreshAll();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
+  const handleApprovePolicy = async (policyId: string) => {
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await leaveApi.approvePolicy(policyId);
+      setActionNotice(
+        locale === 'lo' ? 'ອະນຸມັດ ແລະ ເປີດໃຊ້ງານນະໂຍບາຍແລ້ວ' : 'Leave policy approved and activated.',
+      );
+      await refreshAll();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
+  const handleCreateEntitlement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    try {
+      await leaveApi.createEntitlement({
+        employeeId: entEmployeeId,
+        leaveTypeId: entLeaveTypeId,
+        year: Number(entYear) || Number(todayLocal.slice(0, 4)),
+        entitledDays: Number(entDays) || 0,
+        carriedOverDays: Number(entCarry) || 0,
+        validFromLocal: entValidFrom,
+        expiresAtLocal: entExpiresAt.trim() || null,
+        note: entNote.trim() || null,
+      });
+      setEntitlementModalOpen(false);
+      setEntNote('');
+      await Promise.all([refreshAll(), entitlementsQuery.refetch(), transactionsQuery.refetch()]);
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
+  const handleExpireSweep = async () => {
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const res = await leaveApi.expireSweep({
+        asOfDateLocal: todayLocal,
+        year: Number(entYear) || Number(todayLocal.slice(0, 4)),
+      });
+      setActionNotice(
+        `${t.leave.actions.expireSweep}: ${res.data.expiredCount} (${res.data.asOfDateLocal})`,
+      );
+      await Promise.all([refreshAll(), entitlementsQuery.refetch(), transactionsQuery.refetch()]);
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
+  const handleCreateHolidayCalendar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    try {
+      await leaveApi.createHolidayCalendar({
+        code: calCode.trim().toUpperCase(),
+        year: Number(calYear) || Number(todayLocal.slice(0, 4)),
+        nameLo: calNameLo.trim(),
+        nameEn: calNameEn.trim(),
+        isDefault: false,
+        isActive: true,
+      });
+      setCreateCalOpen(false);
+      setCalCode('');
+      setCalNameLo('');
+      setCalNameEn('');
+      await holidayCalendarsQuery.refetch();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : t.components.states.errorTitle);
+    }
+  };
+
   const requestColumns = React.useMemo<ColumnDef<LeaveRequestRowDto, unknown>[]>(
     () => [
       {
@@ -430,6 +609,11 @@ function LeaveManagementInner() {
                   {t.leave.actions.cancelRequest}
                 </Button>
               ) : null}
+              {r.status === 'APPROVED' && (r.employeeId === user?.employeeId || canManagePolicy) ? (
+                <Button size="sm" variant="outline" onClick={() => setCancelReqTarget(r)}>
+                  {t.leave.actions.requestCancellation}
+                </Button>
+              ) : null}
             </div>
           );
         },
@@ -529,6 +713,11 @@ function LeaveManagementInner() {
       {actionError ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200">
           {actionError}
+        </div>
+      ) : null}
+      {actionNotice ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
+          {actionNotice}
         </div>
       ) : null}
 
@@ -665,6 +854,7 @@ function LeaveManagementInner() {
                   'PENDING_APPROVAL',
                   'RETURNED',
                   'APPROVED',
+                  'CANCELLATION_PENDING',
                   'REJECTED',
                   'CANCELLED',
                 ] as const
@@ -907,7 +1097,9 @@ function LeaveManagementInner() {
               ['overview', t.leave.tabs.overview],
               ['calendar', t.leave.tabs.calendar],
               ['balances', t.leave.tabs.balances],
+              ['entitlements', t.leave.tabs.entitlements],
               ['policies', t.leave.tabs.policies],
+              ['holidays', t.leave.tabs.holidays],
             ] as const
           ).map(([key, label]) => (
             <Button
@@ -1088,6 +1280,98 @@ function LeaveManagementInner() {
           </div>
         ) : null}
 
+        {/* Entitlements, Expiry & Ledger Tab */}
+        {activeTab === 'entitlements' ? (
+          <div className="space-y-4">
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-base">{t.leave.tabs.entitlements}</CardTitle>
+                {canManagePolicy ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => void handleExpireSweep()}>
+                      {t.leave.actions.expireSweep}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        setEntLeaveTypeId(payload?.leaveTypes[0]?.id ?? '');
+                        setEntitlementModalOpen(true);
+                      }}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      {t.leave.actions.createEntitlement}
+                    </Button>
+                  </div>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {(entitlementsQuery.data?.data ?? []).length === 0 ? (
+                  <EmptyState title={t.app.noData} />
+                ) : (
+                  (entitlementsQuery.data?.data ?? []).map((ent) => (
+                    <div
+                      key={ent.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {ent.employeeCode} ·{' '}
+                          {locale === 'lo' ? ent.employeeNameLo : ent.employeeNameEn} ·{' '}
+                          {locale === 'lo' ? ent.leaveTypeNameLo : ent.leaveTypeNameEn}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {ent.year} · {ent.validFromLocal} → {ent.expiresAtLocal ?? 'No Expiry'} ·
+                          Entitled: {ent.entitledDays}d · Carry: {ent.carriedOverDays}d · Expired:{' '}
+                          {ent.expiredDays}d
+                        </p>
+                      </div>
+                      <StatusBadge
+                        status={ent.status === 'ACTIVE' ? 'APPROVED' : 'INACTIVE'}
+                        label={ent.status}
+                      />
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Balance Transaction Ledger</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {(transactionsQuery.data?.data ?? []).length === 0 ? (
+                  <EmptyState title={t.app.noData} />
+                ) : (
+                  (transactionsQuery.data?.data ?? []).map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone="neutral" className="font-mono text-[10px]">
+                            {tx.txType}
+                          </Badge>
+                          <span className="font-medium">{tx.reason}</span>
+                        </div>
+                        <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                          {tx.createdAtUtc}
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs font-bold">
+                        {tx.deltaDays >= 0 ? `+${tx.deltaDays}` : tx.deltaDays} (Bal:{' '}
+                        {tx.balanceAfterDays})
+                      </span>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        ) : null}
+
         {/* Leave Types & Policies Tab */}
         {activeTab === 'policies' && payload ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -1128,8 +1412,21 @@ function LeaveManagementInner() {
             </Card>
 
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="text-base">{t.leave.tabs.policies}</CardTitle>
+                {canManagePolicy ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setPolLeaveTypeId(payload.leaveTypes[0]?.id ?? '');
+                      setCreatePolicyOpen(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t.leave.actions.createPolicy}</span>
+                  </Button>
+                ) : null}
               </CardHeader>
               <CardContent className="space-y-2">
                 {payload.policies.length === 0 ? (
@@ -1143,12 +1440,97 @@ function LeaveManagementInner() {
                       <div>
                         <p className="font-semibold">{locale === 'lo' ? pol.nameLo : pol.nameEn}</p>
                         <p className="font-mono text-[11px] text-slate-500">
-                          {pol.code} · {pol.departmentCode ?? 'GLOBAL'} · {pol.effectiveFromYear}
+                          {pol.code} · {pol.departmentCode ?? 'GLOBAL'} · {pol.effectiveFromYear} ·{' '}
+                          {pol.isApprovedPolicy ? 'APPROVED' : 'INACTIVE PLACEHOLDER'}
                         </p>
                       </div>
-                      <Badge tone="info" className="font-mono">
-                        {pol.annualQuotaDays}d
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone="info" className="font-mono">
+                          {pol.annualQuotaDays}d
+                        </Badge>
+                        <Badge tone={pol.isActive && pol.isApprovedPolicy ? 'success' : 'warning'}>
+                          {pol.isActive && pol.isApprovedPolicy ? 'ACTIVE' : 'INACTIVE'}
+                        </Badge>
+                        {!pol.isApprovedPolicy && canManagePolicy ? (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => void handleApprovePolicy(pol.id)}
+                          >
+                            {t.leave.actions.approvePolicy}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        ) : null}
+
+        {/* Holiday Calendars Tab */}
+        {activeTab === 'holidays' ? (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-base">{t.leave.tabs.holidays}</CardTitle>
+                {canManagePolicy ? (
+                  <Button size="sm" variant="primary" onClick={() => setCreateCalOpen(true)}>
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t.leave.actions.createHolidayCalendar}</span>
+                  </Button>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {(holidayCalendarsQuery.data?.data ?? []).length === 0 ? (
+                  <EmptyState title={t.app.noData} />
+                ) : (
+                  (holidayCalendarsQuery.data?.data ?? []).map((cal) => (
+                    <div
+                      key={cal.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <p className="font-semibold">{locale === 'lo' ? cal.nameLo : cal.nameEn}</p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {cal.code} · {cal.year} · {cal.timezone}
+                        </p>
+                      </div>
+                      <Badge tone={cal.isDefault ? 'info' : 'neutral'} className="font-mono">
+                        {cal.holidaysCount} holidays
                       </Badge>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-base">
+                  Configured Public Holidays ({todayLocal.slice(0, 4)})
+                </CardTitle>
+                <Link href="/attendance">
+                  <Button size="sm" variant="outline">
+                    M03
+                  </Button>
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {(holidaysQuery.data?.data ?? []).length === 0 ? (
+                  <EmptyState title={t.app.noData} />
+                ) : (
+                  (holidaysQuery.data?.data ?? []).map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800"
+                    >
+                      <div>
+                        <p className="font-semibold">{locale === 'lo' ? h.nameLo : h.nameEn}</p>
+                        <p className="font-mono text-[11px] text-slate-500">{h.holidayDate}</p>
+                      </div>
+                      <Badge tone="neutral">{h.scope}</Badge>
                     </div>
                   ))
                 )}
@@ -1435,6 +1817,246 @@ function LeaveManagementInner() {
               variant="outline"
               size="sm"
               onClick={() => setCreateTypeOpen(false)}
+            >
+              {t.app.cancel}
+            </Button>
+            <Button type="submit" variant="primary" size="sm">
+              {t.app.save}
+            </Button>
+          </div>
+        </form>
+      </FormDialog>
+
+      {/* Post-Approval Request Cancellation Dialog */}
+      <ConfirmationDialog
+        open={Boolean(cancelReqTarget)}
+        onClose={() => setCancelReqTarget(null)}
+        onConfirm={() => void handleConfirmRequestCancellation()}
+        title={t.leave.actions.requestCancellation}
+        description={cancelReqTarget?.requestCode}
+        confirmLabel={t.leave.actions.requestCancellation}
+        cancelLabel={t.app.close}
+        variant="danger"
+      >
+        <Input
+          value={cancelReqReason}
+          onChange={(e) => setCancelReqReason(e.target.value)}
+          placeholder={t.leave.form.cancellationReasonPrompt}
+          required
+        />
+      </ConfirmationDialog>
+
+      {/* Grant Entitlement Modal */}
+      <FormDialog
+        open={entitlementModalOpen}
+        onClose={() => setEntitlementModalOpen(false)}
+        title={t.leave.actions.createEntitlement}
+        closeLabel={t.app.cancel}
+      >
+        <form onSubmit={handleCreateEntitlement} className="space-y-3 text-xs">
+          <Select value={entEmployeeId} onChange={(e) => setEntEmployeeId(e.target.value)} required>
+            <option value="">{t.leave.columns.employee}</option>
+            {(employeesQuery.data?.data ?? []).map((emp) => (
+              <option key={emp.id} value={emp.id}>
+                {emp.employeeCode} · {locale === 'lo' ? emp.fullNameLo : emp.fullNameEn}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={entLeaveTypeId}
+            onChange={(e) => setEntLeaveTypeId(e.target.value)}
+            required
+          >
+            {(payload?.leaveTypes ?? []).map((lt) => (
+              <option key={lt.id} value={lt.id}>
+                {locale === 'lo' ? lt.nameLo : lt.nameEn}
+              </option>
+            ))}
+          </Select>
+          <div className="grid grid-cols-3 gap-2">
+            <Input
+              type="number"
+              value={entYear}
+              onChange={(e) => setEntYear(e.target.value)}
+              placeholder="Year"
+              required
+            />
+            <Input
+              type="number"
+              step="0.5"
+              value={entDays}
+              onChange={(e) => setEntDays(e.target.value)}
+              placeholder="Entitled Days"
+              required
+            />
+            <Input
+              type="number"
+              step="0.5"
+              value={entCarry}
+              onChange={(e) => setEntCarry(e.target.value)}
+              placeholder="Carryover Days"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              type="date"
+              value={entValidFrom}
+              onChange={(e) => setEntValidFrom(e.target.value)}
+              required
+            />
+            <Input
+              type="date"
+              value={entExpiresAt}
+              onChange={(e) => setEntExpiresAt(e.target.value)}
+            />
+          </div>
+          <Input
+            value={entNote}
+            onChange={(e) => setEntNote(e.target.value)}
+            placeholder="Entitlement note..."
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEntitlementModalOpen(false)}
+            >
+              {t.app.cancel}
+            </Button>
+            <Button type="submit" variant="primary" size="sm">
+              {t.app.save}
+            </Button>
+          </div>
+        </form>
+      </FormDialog>
+
+      {/* Create Policy Modal */}
+      <FormDialog
+        open={createPolicyOpen}
+        onClose={() => setCreatePolicyOpen(false)}
+        title={t.leave.actions.createPolicy}
+        closeLabel={t.app.cancel}
+      >
+        <form onSubmit={handleCreatePolicy} className="space-y-3 text-xs">
+          <Input
+            value={polCode}
+            onChange={(e) => setPolCode(e.target.value)}
+            placeholder="Policy Code (e.g., POL-ANNUAL-2026-V2)"
+            required
+          />
+          <Select
+            value={polLeaveTypeId}
+            onChange={(e) => setPolLeaveTypeId(e.target.value)}
+            required
+          >
+            {(payload?.leaveTypes ?? []).map((lt) => (
+              <option key={lt.id} value={lt.id}>
+                {locale === 'lo' ? lt.nameLo : lt.nameEn}
+              </option>
+            ))}
+          </Select>
+          <Input
+            value={polNameLo}
+            onChange={(e) => setPolNameLo(e.target.value)}
+            placeholder="Lao Policy Name"
+            required
+          />
+          <Input
+            value={polNameEn}
+            onChange={(e) => setPolNameEn(e.target.value)}
+            placeholder="English Policy Name"
+            required
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <Input
+              type="number"
+              step="0.5"
+              value={polQuota}
+              onChange={(e) => setPolQuota(e.target.value)}
+              placeholder="Quota"
+              required
+            />
+            <Input
+              type="number"
+              step="0.5"
+              value={polMaxCarry}
+              onChange={(e) => setPolMaxCarry(e.target.value)}
+              placeholder="Max Carry"
+            />
+            <Input
+              type="number"
+              value={polYear}
+              onChange={(e) => setPolYear(e.target.value)}
+              placeholder="Year"
+              required
+            />
+          </div>
+          <Select
+            value={polAccrual}
+            onChange={(e) => setPolAccrual(e.target.value as LeaveAccrualModeDto)}
+          >
+            <option value="UPFRONT_ANNUAL">UPFRONT_ANNUAL</option>
+            <option value="MONTHLY_PRO_RATA">MONTHLY_PRO_RATA</option>
+            <option value="UNLIMITED">UNLIMITED</option>
+          </Select>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCreatePolicyOpen(false)}
+            >
+              {t.app.cancel}
+            </Button>
+            <Button type="submit" variant="primary" size="sm">
+              {t.app.save}
+            </Button>
+          </div>
+        </form>
+      </FormDialog>
+
+      {/* Create Holiday Calendar Modal */}
+      <FormDialog
+        open={createCalOpen}
+        onClose={() => setCreateCalOpen(false)}
+        title={t.leave.actions.createHolidayCalendar}
+        closeLabel={t.app.cancel}
+      >
+        <form onSubmit={handleCreateHolidayCalendar} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              value={calCode}
+              onChange={(e) => setCalCode(e.target.value)}
+              placeholder="CAL-CODE"
+              required
+            />
+            <Input
+              type="number"
+              value={calYear}
+              onChange={(e) => setCalYear(e.target.value)}
+              placeholder="Year"
+              required
+            />
+          </div>
+          <Input
+            value={calNameLo}
+            onChange={(e) => setCalNameLo(e.target.value)}
+            placeholder="Calendar Name (Lao)"
+            required
+          />
+          <Input
+            value={calNameEn}
+            onChange={(e) => setCalNameEn(e.target.value)}
+            placeholder="Calendar Name (English)"
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCreateCalOpen(false)}
             >
               {t.app.cancel}
             </Button>

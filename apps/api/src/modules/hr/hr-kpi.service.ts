@@ -1226,9 +1226,37 @@ export class HrKpiService implements ApprovalSubjectHandler, OnModuleInit {
         sortOrder: d.sortOrder,
         isActive: d.isActive,
       })),
+      advisoryNotice: {
+        employmentDecisionAutomation: false,
+        messageLo:
+          'ການວັດຜົນ KPI ເປັນຂໍ້ມູນປະກອບການປະເມີນຜົນ — ລະບົບບໍ່ຕັດສິນໃຈດ້ານບຸກຄະລາກອນ ຫຼື ລົງໂທດໂດຍອັດຕະໂນມັດຈາກ AI/KPI.',
+        messageEn:
+          'KPI scores are advisory evaluation analytics separated from automated HR/employment/AI decisions.',
+      },
     };
 
     return { payload, appliedScope };
+  }
+
+  async getPerformanceHistory(auth: AuthContext, employeeId: string) {
+    const emp = await this.prisma.employee.findFirst({
+      where: { id: employeeId, deletedAt: null },
+      select: { id: true, departmentId: true },
+    });
+    if (!emp) {
+      throw new NotFoundException({ code: 'RESOURCE_NOT_FOUND', message: 'Employee not found.' });
+    }
+    this.assertCanReadOrReview(
+      auth,
+      { employeeId: emp.id, departmentId: emp.departmentId, reviewerEmployeeId: null },
+      'hr:kpi:view',
+    );
+    const rows = await this.prisma.kpiEvaluation.findMany({
+      where: { employeeId: emp.id, deletedAt: null },
+      include: EVAL_INCLUDE,
+      orderBy: [{ cycle: { year: 'desc' } }, { createdAt: 'desc' }],
+    });
+    return rows.map((r) => this.toEvaluationRowDto(auth, r));
   }
 
   async exportKpis(auth: AuthContext, rawBody: unknown, correlationId: string) {

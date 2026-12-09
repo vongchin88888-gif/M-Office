@@ -1,7 +1,14 @@
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EmploymentStatus, PrismaClient } from '@prisma/client';
+import {
+  ApprovalRequestType,
+  EmploymentStatus,
+  PrismaClient,
+  WorkflowApproverType,
+  WorkflowStepExecutionMode,
+} from '@prisma/client';
+import { ApprovalEngineService } from '../../apps/api/src/modules/approvals/approval-engine.service';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
@@ -53,6 +60,35 @@ describe('Phase B: Leave Management (M04), Attendance Bridge, HR KPI Evaluation 
     });
     const testReqIds = testLeaveReqs.map((r) => r.id);
 
+    await client.overtimeRequest.deleteMany({
+      where: {
+        OR: [
+          { reasonEn: { contains: '[PHASEB-TEST]' } },
+          { reasonLo: { contains: '[PHASEB-TEST]' } },
+        ],
+      },
+    });
+    await client.attendanceDaily.deleteMany({
+      where: { attendanceDate: { gte: new Date('2028-01-01T00:00:00Z') } },
+    });
+    await client.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL "moffice.test_teardown" = 'on'`);
+      await tx.attendanceRawLog.deleteMany({
+        where: { punchTimeUtc: { gte: new Date('2028-01-01T00:00:00Z') } },
+      });
+    });
+    await client.holiday.deleteMany({
+      where: { nameEn: { contains: '[PHASEB-TEST]' } },
+    });
+    await client.holidayCalendar.deleteMany({
+      where: { code: { startsWith: 'TEST-CAL-PB' } },
+    });
+    await client.leaveEntitlement.deleteMany({
+      where: {
+        OR: [{ note: { contains: '[PHASEB-TEST]' } }, { year: { gt: 2027 } }],
+      },
+    });
+
     if (testReqIds.length > 0) {
       await client.leaveBalanceLedger.deleteMany({
         where: { leaveRequestId: { in: testReqIds } },
@@ -102,6 +138,8 @@ describe('Phase B: Leave Management (M04), Attendance Bridge, HR KPI Evaluation 
           { titleEn: { contains: '[PHASEB-TEST]' } },
           { summaryEn: { contains: '[PHASEB-TEST]' } },
           { contextJson: { path: ['cycleCode'], string_starts_with: 'TEST-PB-' } },
+          ...(testReqIds.length > 0 ? [{ subjectId: { in: testReqIds } }] : []),
+          { subjectId: '00000000-0000-4000-8000-000000000101' },
         ],
       },
       select: { id: true },
@@ -129,11 +167,31 @@ describe('Phase B: Leave Management (M04), Attendance Bridge, HR KPI Evaluation 
       },
     });
     await client.leaveBalanceLedger.deleteMany({
-      where: { leaveBalance: { year: { gt: 2026 } } },
+      where: { leaveBalance: { year: { gt: 2027 } } },
     });
     await client.leaveBalance.deleteMany({
-      where: { year: { gt: 2026 } },
+      where: { year: { gt: 2027 } },
     });
+    const testWfDefs = await client.workflowDefinition.findMany({
+      where: { code: { startsWith: 'TEST-WF-PB' } },
+      select: { id: true },
+    });
+    if (testWfDefs.length > 0) {
+      const defIds = testWfDefs.map((d) => d.id);
+      await client.workflowDefinition.updateMany({
+        where: { id: { in: defIds } },
+        data: { activeVersionId: null },
+      });
+      await client.workflowStep.deleteMany({
+        where: { workflowVersion: { definitionId: { in: defIds } } },
+      });
+      await client.workflowVersion.deleteMany({
+        where: { definitionId: { in: defIds } },
+      });
+      await client.workflowDefinition.deleteMany({
+        where: { id: { in: defIds } },
+      });
+    }
   }
 
   beforeAll(async () => {
@@ -653,5 +711,671 @@ describe('Phase B: Leave Management (M04), Attendance Bridge, HR KPI Evaluation 
     expect(
       rptKpi.json.data.rows.some((r) => r.evaluationCode === evalCreate.json.data.evaluationCode),
     ).toBe(true);
+
+    // 7. Advisory notice on KPI dashboard & HR KPI History own-scope isolation
+    const [kpiDashRes, histSelfRes, histCrossRes] = await Promise.all([
+      apiJson<{
+        data: {
+          advisoryNotice?: { employmentDecisionAutomation: boolean };
+        };
+      }>(emp1.token, 'GET', '/hr/kpi/dashboard?scopeView=MY'),
+      apiJson<{ data: Array<{ id: string }> }>(
+        emp1.token,
+        'GET',
+        `/hr/kpi/history/${emp1.user.employeeId!}`,
+      ),
+      apiJson(
+        emp1.token,
+        'GET',
+        `/hr/kpi/history/${emp1.user.employeeId!.replace(/.$/, (c) => (c === '0' ? '1' : '0'))}`,
+      ),
+    ]);
+    expect(kpiDashRes.status).toBe(200);
+    expect(kpiDashRes.json.data.advisoryNotice?.employmentDecisionAutomation).toBe(false);
+    expect(histSelfRes.status).toBe(200);
+    expect(histSelfRes.json.data.some((r) => r.id === evalId)).toBe(true);
+    expect([403, 404]).toContain(histCrossRes.status);
   });
+
+  it('enforces Leave policy approval activation, Holiday exclusion, Entitlement expiry sweep, concurrent leave balance safety, return/resubmit, post-approval cancellation refund & PARALLEL_ALL M07 approvals', async () => {
+    const [hr, head1, head2, emp1, emp2] = await Promise.all([
+      loginBearer('dev.hrmanager'),
+      loginBearer('dev.depthead'),
+      loginBearer('dev.depthead2'),
+      loginBearer('dev.employee'),
+      loginBearer('dev.employee2'),
+    ]);
+
+    const weekdays2028: string[] = [];
+    for (let day = 1; day <= 25 && weekdays2028.length < 10; day++) {
+      const ds = `2028-02-${String(day).padStart(2, '0')}`;
+      const dow = new Date(`${ds}T00:00:00Z`).getUTCDay();
+      if (dow !== 0 && dow !== 6) weekdays2028.push(ds);
+    }
+    const [d1, d2, d3, d4, d5, d6, d7] = weekdays2028 as [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+
+    // 1. Create an unapproved placeholder leave policy -> verify isApprovedPolicy=false & isActive=false -> approve via POST /leave/policies/:id/approve
+    const typesRes = await apiJson<{ data: Array<{ id: string; code: string }> }>(
+      hr.token,
+      'GET',
+      '/leave/types',
+    );
+    const annualType = typesRes.json.data.find((t) => t.code === 'ANNUAL')!;
+    const createPolRes = await apiJson<{
+      data: { id: string; isApprovedPolicy: boolean; isActive: boolean };
+    }>(hr.token, 'POST', '/leave/policies', {
+      code: `POL-TEST-PB-${Date.now()}`,
+      leaveTypeId: annualType.id,
+      nameLo: '[PHASEB-TEST] ນະໂຍບາຍລາພັກປີ 2028',
+      nameEn: '[PHASEB-TEST] 2028 Leave Policy',
+      annualQuotaDays: 15,
+      accrualMode: 'UPFRONT_ANNUAL',
+      maxCarryoverDays: 5,
+      effectiveFromYear: 2028,
+      isPlaceholder: true,
+      isApprovedPolicy: false,
+      isActive: false,
+    });
+    expect(createPolRes.status).toBe(201);
+    expect(createPolRes.json.data.isApprovedPolicy).toBe(false);
+    expect(createPolRes.json.data.isActive).toBe(false);
+
+    const approvePolRes = await apiJson<{
+      data: { id: string; isApprovedPolicy: boolean; isActive: boolean; isPlaceholder: boolean };
+    }>(hr.token, 'POST', `/leave/policies/${createPolRes.json.data.id}/approve`, {});
+    expect(approvePolRes.status).toBe(200);
+    expect(approvePolRes.json.data.isApprovedPolicy).toBe(true);
+    expect(approvePolRes.json.data.isActive).toBe(true);
+    expect(approvePolRes.json.data.isPlaceholder).toBe(false);
+
+    // 2. Grant LeaveEntitlement for 2028 (emp1 gets 4 days, emp2 gets 2 days due to expire before 2028-02-01)
+    const [ent1, ent2] = await Promise.all([
+      apiJson<{ data: { id: string; status: string } }>(hr.token, 'POST', '/leave/entitlements', {
+        employeeId: emp1.user.employeeId,
+        leaveTypeId: annualType.id,
+        leavePolicyId: approvePolRes.json.data.id,
+        year: 2028,
+        entitledDays: 4,
+        carriedOverDays: 0,
+        validFromLocal: '2028-01-01',
+        expiresAtLocal: '2028-12-31',
+        note: '[PHASEB-TEST] Grant 4d 2028',
+      }),
+      apiJson<{ data: { id: string; status: string } }>(hr.token, 'POST', '/leave/entitlements', {
+        employeeId: emp2.user.employeeId,
+        leaveTypeId: annualType.id,
+        year: 2028,
+        entitledDays: 2,
+        carriedOverDays: 0,
+        validFromLocal: '2028-01-01',
+        expiresAtLocal: '2028-01-31',
+        note: '[PHASEB-TEST] Expiring grant',
+      }),
+    ]);
+    expect(ent1.status).toBe(201);
+    expect(ent2.status).toBe(201);
+
+    // Run Expiry Sweep as of 2028-02-01 -> ent2 expires (EXPIRE ledger), emp2 request for 2028 fails insufficient entitlement (422)
+    const sweepRes = await apiJson<{ data: { expiredCount: number } }>(
+      hr.token,
+      'POST',
+      '/leave/entitlements/expire-sweep',
+      { asOfDateLocal: '2028-02-01', year: 2028 },
+    );
+    expect(sweepRes.status).toBe(200);
+    expect(sweepRes.json.data.expiredCount).toBeGreaterThanOrEqual(1);
+
+    const emp2InsuffRes = await apiJson(emp2.token, 'POST', '/leave/requests', {
+      leaveTypeId: annualType.id,
+      startDateLocal: d1,
+      endDateLocal: d1,
+      reasonLo: '[PHASEB-TEST] Exceed expired entitlement',
+      reasonEn: '[PHASEB-TEST] Exceed expired entitlement',
+      submitNow: true,
+    });
+    expect(emp2InsuffRes.status).toBe(422);
+
+    // 3. HolidayCalendar & Holiday exclusion: mark d2 as holiday -> range d1..d3 calculates totalDays = 2
+    const calRes = await apiJson<{ data: { id: string } }>(
+      hr.token,
+      'POST',
+      '/leave/holiday-calendars',
+      {
+        code: `TEST-CAL-PB-${Date.now()}`,
+        year: 2028,
+        nameLo: '[PHASEB-TEST] ປະຕິທິນວັນພັກ 2028',
+        nameEn: '[PHASEB-TEST] 2028 Test Calendar',
+        isActive: true,
+      },
+    );
+    expect(calRes.status).toBe(201);
+
+    const holRes = await apiJson(hr.token, 'POST', '/attendance/holidays', {
+      holidayDate: d2,
+      nameLo: '[PHASEB-TEST] ວັນພັກທົດສອບ',
+      nameEn: '[PHASEB-TEST] Test Holiday d2',
+      scope: 'NATIONAL',
+      isPaid: true,
+    });
+    expect(holRes.status).toBe(201);
+
+    const holSpanLeave = await apiJson<{ data: { id: string; totalDays: number } }>(
+      emp1.token,
+      'POST',
+      '/leave/requests',
+      {
+        leaveTypeId: annualType.id,
+        startDateLocal: d1,
+        endDateLocal: d3,
+        reasonLo: '[PHASEB-TEST] Holiday exclusion check',
+        reasonEn: '[PHASEB-TEST] Holiday exclusion check',
+        submitNow: false,
+      },
+    );
+    expect(holSpanLeave.status).toBe(201);
+    expect(holSpanLeave.json.data.totalDays).toBe(2);
+
+    // Clean up draft so dates d1..d3 stay free
+    await apiJson(emp1.token, 'POST', `/leave/requests/${holSpanLeave.json.data.id}/cancel`, {
+      reason: '[PHASEB-TEST] Cancel holiday draft',
+    });
+
+    // 4. Return + Resubmit + Duplicate approval prevention + Cross-dept isolation
+    const retCreate = await apiJson<{ data: { id: string; status: string } }>(
+      emp1.token,
+      'POST',
+      '/leave/requests',
+      {
+        leaveTypeId: annualType.id,
+        startDateLocal: d1,
+        endDateLocal: d1,
+        reasonLo: '[PHASEB-TEST] Return resubmit flow',
+        reasonEn: '[PHASEB-TEST] Return resubmit flow',
+        submitNow: true,
+      },
+    );
+    expect(retCreate.status).toBe(201);
+
+    // Cross-department depthead2 blocked (403)
+    const crossDeptDecide = await apiJson(
+      head2.token,
+      'POST',
+      `/leave/requests/${retCreate.json.data.id}/decide`,
+      { decision: 'APPROVE', comment: 'Cross-dept attempt' },
+    );
+    expect(crossDeptDecide.status).toBe(403);
+
+    // DeptHead returns for correction -> status RETURNED
+    const retDecide = await apiJson<{ data: { status: string } }>(
+      head1.token,
+      'POST',
+      `/leave/requests/${retCreate.json.data.id}/decide`,
+      { decision: 'RETURN', comment: '[PHASEB-TEST] Please clarify handover' },
+    );
+    expect(retDecide.status).toBe(200);
+    expect(retDecide.json.data.status).toBe('RETURNED');
+
+    // Employee updates & resubmits -> APPROVED by head1 -> duplicate approve rejected (422)
+    const resubmitRes = await apiJson<{ data: { status: string } }>(
+      emp1.token,
+      'PATCH',
+      `/leave/requests/${retCreate.json.data.id}`,
+      { handoverNotes: 'Delegated to DEV-EMP-0002', submitNow: true },
+    );
+    expect(resubmitRes.status).toBe(200);
+    expect(resubmitRes.json.data.status).toBe('PENDING_APPROVAL');
+
+    const finalApproveRes = await apiJson<{ data: { status: string } }>(
+      head1.token,
+      'POST',
+      `/leave/requests/${retCreate.json.data.id}/decide`,
+      { decision: 'APPROVE', comment: '[PHASEB-TEST] Approved after resubmit' },
+    );
+    expect(finalApproveRes.status).toBe(200);
+    expect(finalApproveRes.json.data.status).toBe('APPROVED');
+
+    const dupApproveRes = await apiJson(
+      head1.token,
+      'POST',
+      `/leave/requests/${retCreate.json.data.id}/decide`,
+      { decision: 'APPROVE', comment: '[PHASEB-TEST] Duplicate' },
+    );
+    expect(dupApproveRes.status).toBe(422);
+
+    // 5. Post-approval cancellation workflow (APPROVED -> CANCELLATION_PENDING -> duplicate 422 -> M07 approval -> CANCELLED + REFUND ledger)
+    const cancelReqRes = await apiJson<{
+      data: { id: string; status: string; cancellationWorkflowInstanceId: string | null };
+    }>(emp1.token, 'POST', `/leave/requests/${retCreate.json.data.id}/cancel-request`, {
+      reason: '[PHASEB-TEST] Schedule changed, cancel approved leave',
+    });
+    expect(cancelReqRes.status).toBe(200);
+    expect(cancelReqRes.json.data.status).toBe('CANCELLATION_PENDING');
+    const cancelWfId = cancelReqRes.json.data.cancellationWorkflowInstanceId!;
+    expect(cancelWfId).toBeTruthy();
+
+    const dupCancelReqRes = await apiJson(
+      emp1.token,
+      'POST',
+      `/leave/requests/${retCreate.json.data.id}/cancel-request`,
+      { reason: '[PHASEB-TEST] Duplicate cancel' },
+    );
+    expect(dupCancelReqRes.status).toBe(422);
+
+    // Progress 2-stage WF_LEAVE_CANCELLATION_DEFAULT (head1 -> hr)
+    const cancelWf1 = await apiJson(head1.token, 'POST', `/approvals/instances/${cancelWfId}/act`, {
+      action: 'APPROVE',
+      comment: '[PHASEB-TEST] DeptHead approve cancellation',
+    });
+    expect(cancelWf1.status).toBe(200);
+    const cancelWf2 = await apiJson(hr.token, 'POST', `/approvals/instances/${cancelWfId}/act`, {
+      action: 'APPROVE',
+      comment: '[PHASEB-TEST] HR approve refund',
+    });
+    expect(cancelWf2.status).toBe(200);
+
+    const afterRefundReq = await apiJson<{ data: { status: string } }>(
+      emp1.token,
+      'GET',
+      `/leave/requests/${retCreate.json.data.id}`,
+    );
+    expect(afterRefundReq.json.data.status).toBe('CANCELLED');
+
+    const txRes = await apiJson<{ data: Array<{ txType: string; leaveRequestId: string | null }> }>(
+      hr.token,
+      'GET',
+      `/leave/transactions?employeeId=${emp1.user.employeeId}`,
+    );
+    expect(
+      txRes.json.data.some(
+        (t) =>
+          t.leaveRequestId === retCreate.json.data.id &&
+          (t.txType === 'REVERSAL' || t.txType === 'REFUND'),
+      ),
+    ).toBe(true);
+
+    // 6. Concurrent leave submissions against remaining 4d entitlement -> cannot overspend balance!
+    const [concA, concB] = await Promise.all([
+      apiJson(emp1.token, 'POST', '/leave/requests', {
+        leaveTypeId: annualType.id,
+        startDateLocal: d4,
+        endDateLocal: d6, // 3 days
+        reasonLo: '[PHASEB-TEST] Concurrent A (3d)',
+        reasonEn: '[PHASEB-TEST] Concurrent A (3d)',
+        submitNow: true,
+      }),
+      apiJson(emp1.token, 'POST', '/leave/requests', {
+        leaveTypeId: annualType.id,
+        startDateLocal: d5,
+        endDateLocal: d7, // 3 days (total would be 6d > 4d)
+        reasonLo: '[PHASEB-TEST] Concurrent B (3d)',
+        reasonEn: '[PHASEB-TEST] Concurrent B (3d)',
+        submitNow: true,
+      }),
+    ]);
+    const okCount = [concA.status, concB.status].filter((s) => s === 201).length;
+    expect(okCount).toBe(1);
+    const balCheck = await apiJson<{
+      data: Array<{ year: number; leaveTypeId: string; availableDays: number }>;
+    }>(emp1.token, 'GET', `/leave/balances?year=2028&employeeId=${emp1.user.employeeId}`);
+    const bal2028 = balCheck.json.data.find((b) => b.leaveTypeId === annualType.id)!;
+    expect(bal2028.availableDays).toBeGreaterThanOrEqual(0);
+
+    // 7. PARALLEL_ALL M07 Workflow Execution Verification (requires both DEPT_HEAD & HR_MANAGER in stage 1)
+    const approvalEngine = app.get(ApprovalEngineService);
+    const [deptHeadRole, hrRole, emp1Row] = await Promise.all([
+      prisma.role.findUniqueOrThrow({ where: { code: 'DEPT_HEAD' } }),
+      prisma.role.findUniqueOrThrow({ where: { code: 'HR_MANAGER' } }),
+      prisma.employee.findUniqueOrThrow({ where: { id: emp1.user.employeeId! } }),
+    ]);
+    const parDef = await prisma.workflowDefinition.create({
+      data: {
+        code: `TEST-WF-PB-PAR-${Date.now()}`,
+        requestType: ApprovalRequestType.LEAVE_REQUEST,
+        moduleCode: 'M04',
+        nameLo: '[PHASEB-TEST] Parallel All Approval',
+        nameEn: '[PHASEB-TEST] Parallel All Approval',
+        allowSelfApproval: false,
+        isSystem: false,
+        isActive: true,
+      },
+    });
+    const parVersion = await prisma.workflowVersion.create({
+      data: {
+        definitionId: parDef.id,
+        versionNumber: 1,
+        isPublished: true,
+        publishedAtUtc: new Date(),
+      },
+    });
+    await prisma.workflowStep.createMany({
+      data: [
+        {
+          workflowVersionId: parVersion.id,
+          stageOrder: 1,
+          stepOrder: 1,
+          stageKey: 'PAR_CHECK',
+          executionMode: WorkflowStepExecutionMode.PARALLEL_ALL,
+          nameLo: 'ຫົວໜ້າພະແນກ (Parallel)',
+          nameEn: 'Dept Head (Parallel)',
+          approverType: WorkflowApproverType.DEPARTMENT_HEAD,
+          slaHours: 24,
+        },
+        {
+          workflowVersionId: parVersion.id,
+          stageOrder: 1,
+          stepOrder: 2,
+          stageKey: 'PAR_CHECK',
+          executionMode: WorkflowStepExecutionMode.PARALLEL_ALL,
+          nameLo: 'HR (Parallel)',
+          nameEn: 'HR Manager (Parallel)',
+          approverType: WorkflowApproverType.ROLE,
+          approverRoleId: hrRole.id,
+          slaHours: 24,
+        },
+      ],
+    });
+    await prisma.workflowDefinition.update({
+      where: { id: parDef.id },
+      data: { activeVersionId: parVersion.id },
+    });
+    expect(deptHeadRole.id).toBeTruthy();
+    const parInstance = await prisma.$transaction((tx) =>
+      approvalEngine.startWorkflowInTx(tx, {
+        requestType: ApprovalRequestType.LEAVE_REQUEST,
+        definitionCode: parDef.code,
+        subjectType: 'ApprovalTestSubject',
+        subjectId: '00000000-0000-4000-8000-000000000101',
+        subjectCode: 'PAR-001',
+        titleLo: '[PHASEB-TEST] Parallel M07 Test',
+        titleEn: '[PHASEB-TEST] Parallel M07 Test',
+        summaryLo: '[PHASEB-TEST] Parallel test',
+        summaryEn: '[PHASEB-TEST] Parallel test',
+        departmentId: emp1Row.departmentId,
+        requesterUserId: emp1.user.id,
+        requesterEmployeeId: emp1Row.id,
+        correlationId: 'pb-par-test',
+      }),
+    );
+    // Step 1 (head1 approves) -> still IN_REVIEW (waiting HR branch)
+    const parAct1 = await apiJson<{ data: { status: string } }>(
+      head1.token,
+      'POST',
+      `/approvals/instances/${parInstance.instance.id}/act`,
+      { action: 'APPROVE', comment: '[PHASEB-TEST] Parallel branch 1' },
+    );
+    expect(parAct1.status).toBe(200);
+    expect(parAct1.json.data.status).toBe('IN_REVIEW');
+
+    // Step 2 (hr approves) -> completes APPROVED!
+    const parAct2 = await apiJson<{ data: { status: string } }>(
+      hr.token,
+      'POST',
+      `/approvals/instances/${parInstance.instance.id}/act`,
+      { action: 'APPROVE', comment: '[PHASEB-TEST] Parallel branch 2' },
+    );
+    expect(parAct2.status).toBe(200);
+    expect(parAct2.json.data.status).toBe('APPROVED');
+  }, 45000);
+
+  it('verifies partial-day AM leave Attendance integration, Overtime lifecycle (overlap, shift guard, M07, verify-actual, no hardcoded multipliers), Payroll interface & new M13 reports', async () => {
+    const [hr, head1, head2, emp1] = await Promise.all([
+      loginBearer('dev.hrmanager'),
+      loginBearer('dev.depthead'),
+      loginBearer('dev.depthead2'),
+      loginBearer('dev.employee'),
+    ]);
+
+    const weekdays2028: string[] = [];
+    for (let day = 10; day <= 25 && weekdays2028.length < 3; day++) {
+      const ds = `2028-02-${String(day).padStart(2, '0')}`;
+      const dow = new Date(`${ds}T00:00:00Z`).getUTCDay();
+      if (dow !== 0 && dow !== 6) weekdays2028.push(ds);
+    }
+    const [amDate, otDate] = weekdays2028 as [string, string];
+
+    const typesRes = await apiJson<{ data: Array<{ id: string; code: string }> }>(
+      hr.token,
+      'GET',
+      '/leave/types',
+    );
+    const annualType = typesRes.json.data.find((t) => t.code === 'ANNUAL')!;
+    await apiJson(hr.token, 'POST', '/leave/entitlements', {
+      employeeId: emp1.user.employeeId,
+      leaveTypeId: annualType.id,
+      year: 2028,
+      entitledDays: 5,
+      validFromLocal: '2028-01-01',
+      expiresAtLocal: '2028-12-31',
+      note: '[PHASEB-TEST] 2028 OT/AM test pool',
+    });
+
+    // 1. Approved AM Leave + PM Punches -> Attendance status PRESENT with hasApprovedLeave = true
+    const amLeave = await apiJson<{ data: { id: string } }>(emp1.token, 'POST', '/leave/requests', {
+      leaveTypeId: annualType.id,
+      startDateLocal: amDate,
+      endDateLocal: amDate,
+      startPortion: 'AM',
+      endPortion: 'AM',
+      reasonLo: '[PHASEB-TEST] AM Leave for attendance bridge',
+      reasonEn: '[PHASEB-TEST] AM Leave for attendance bridge',
+      submitNow: true,
+    });
+    expect(amLeave.status).toBe(201);
+    const amApprove = await apiJson(
+      head1.token,
+      'POST',
+      `/leave/requests/${amLeave.json.data.id}/decide`,
+      { decision: 'APPROVE', comment: '[PHASEB-TEST] Approve AM leave' },
+    );
+    expect(amApprove.status).toBe(200);
+
+    await apiJson(hr.token, 'POST', '/attendance/punches', {
+      employeeId: emp1.user.employeeId,
+      punchDate: amDate,
+      punchTimeLocal: '13:05:00',
+      punchType: 'CHECK_IN',
+      note: '[PHASEB-TEST] PM check-in after AM leave',
+    });
+    await apiJson(hr.token, 'POST', '/attendance/punches', {
+      employeeId: emp1.user.employeeId,
+      punchDate: amDate,
+      punchTimeLocal: '17:00:00',
+      punchType: 'CHECK_OUT',
+      note: '[PHASEB-TEST] PM check-out after AM leave',
+    });
+    const procRes = await apiJson(hr.token, 'POST', '/attendance/process', {
+      from: amDate,
+      to: amDate,
+      employeeId: emp1.user.employeeId,
+    });
+    expect(procRes.status).toBe(200);
+
+    const dailyRec = await prisma.attendanceDaily.findUnique({
+      where: {
+        employeeId_attendanceDate: {
+          employeeId: emp1.user.employeeId!,
+          attendanceDate: new Date(`${amDate}T00:00:00Z`),
+        },
+      },
+    });
+    expect(dailyRec).toBeTruthy();
+    expect(dailyRec!.hasApprovedLeave).toBe(true);
+    expect(dailyRec!.status).toBe('PRESENT');
+
+    // 2. Payroll Leave Integration endpoint returns approved 2028 leave cleanly
+    const payrollLeaveRes = await apiJson<{ data: Array<{ requestId: string }> }>(
+      hr.token,
+      'GET',
+      `/leave/payroll-interface?from=${amDate}&to=${amDate}`,
+    );
+    expect(payrollLeaveRes.status).toBe(200);
+    expect(payrollLeaveRes.json.data.some((r) => r.requestId === amLeave.json.data.id)).toBe(true);
+
+    // 3. Overtime Lifecycle: Reject shift overlap (422), Create & Submit OT (18:00-20:00 = 120m), Reject OT overlap (409), Self/Cross-dept blocks (403)
+    const shiftOverlapOt = await apiJson(emp1.token, 'POST', '/overtime/requests', {
+      overtimeDateLocal: otDate,
+      startTimeLocal: '09:00',
+      endTimeLocal: '11:00',
+      category: 'WEEKDAY_AFTER_SHIFT',
+      reasonLo: '[PHASEB-TEST] Overlaps regular shift',
+      reasonEn: '[PHASEB-TEST] Overlaps regular shift',
+      submitNow: true,
+    });
+    expect(shiftOverlapOt.status).toBe(422);
+
+    const otCreate = await apiJson<{
+      data: { id: string; requestCode: string; requestedMinutes: number; status: string };
+    }>(emp1.token, 'POST', '/overtime/requests', {
+      overtimeDateLocal: otDate,
+      startTimeLocal: '18:00',
+      endTimeLocal: '20:00',
+      category: 'WEEKDAY_AFTER_SHIFT',
+      reasonLo: '[PHASEB-TEST] ເຮັດ OT ປິດລະບົບ',
+      reasonEn: '[PHASEB-TEST] Month-end system closing OT',
+      submitNow: true,
+    });
+    expect(otCreate.status).toBe(201);
+    expect(otCreate.json.data.requestedMinutes).toBe(120);
+    expect(otCreate.json.data.status).toBe('PENDING_APPROVAL');
+    const otId = otCreate.json.data.id;
+
+    const otOverlap = await apiJson(emp1.token, 'POST', '/overtime/requests', {
+      overtimeDateLocal: otDate,
+      startTimeLocal: '19:00',
+      endTimeLocal: '21:00',
+      reasonLo: '[PHASEB-TEST] Overlapping OT',
+      reasonEn: '[PHASEB-TEST] Overlapping OT',
+    });
+    expect(otOverlap.status).toBe(409);
+
+    const otSelfApprove = await apiJson(emp1.token, 'POST', `/overtime/requests/${otId}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(otSelfApprove.status).toBe(403);
+
+    const otCrossDept = await apiJson(head2.token, 'POST', `/overtime/requests/${otId}/decide`, {
+      decision: 'APPROVE',
+    });
+    expect(otCrossDept.status).toBe(403);
+
+    // 2-stage M07 OT approval: head1 -> hr -> APPROVED
+    const otApp1 = await apiJson<{ data: { status: string } }>(
+      head1.token,
+      'POST',
+      `/overtime/requests/${otId}/decide`,
+      { decision: 'APPROVE', comment: '[PHASEB-TEST] Stage 1 OT approved' },
+    );
+    expect(otApp1.status).toBe(200);
+    expect(otApp1.json.data.status).toBe('PENDING_APPROVAL');
+
+    const otApp2 = await apiJson<{ data: { status: string } }>(
+      hr.token,
+      'POST',
+      `/overtime/requests/${otId}/decide`,
+      { decision: 'APPROVE', comment: '[PHASEB-TEST] Stage 2 HR OT approved' },
+    );
+    expect(otApp2.status).toBe(200);
+    expect(otApp2.json.data.status).toBe('APPROVED');
+
+    // Verify actual attendance punches -> derived minutes match 18:00-19:45 (105m)
+    await apiJson(hr.token, 'POST', '/attendance/punches', {
+      employeeId: emp1.user.employeeId,
+      punchDate: otDate,
+      punchTimeLocal: '08:00:00',
+      punchType: 'CHECK_IN',
+      note: '[PHASEB-TEST] OT day in',
+    });
+    await apiJson(hr.token, 'POST', '/attendance/punches', {
+      employeeId: emp1.user.employeeId,
+      punchDate: otDate,
+      punchTimeLocal: '19:45:00',
+      punchType: 'CHECK_OUT',
+      note: '[PHASEB-TEST] OT day out',
+    });
+    await apiJson(hr.token, 'POST', '/attendance/process', {
+      from: otDate,
+      to: otDate,
+      employeeId: emp1.user.employeeId,
+    });
+
+    const verifyOtRes = await apiJson<{
+      data: { actualVerifiedMinutes: number | null; approvedPayableMinutes: number | null };
+    }>(hr.token, 'POST', `/overtime/requests/${otId}/verify-actual`, {});
+    expect(verifyOtRes.status).toBe(200);
+    expect(verifyOtRes.json.data.actualVerifiedMinutes).toBe(105);
+    expect(verifyOtRes.json.data.approvedPayableMinutes).toBe(105);
+
+    const payrollOtRes = await apiJson<{
+      data: Array<{
+        overtimeRequestId: string;
+        hourlyMultiplier: null;
+        ratePolicyStatus: string;
+        approvedPayableMinutes: number;
+      }>;
+    }>(hr.token, 'GET', `/overtime/payroll-interface?from=${otDate}&to=${otDate}`);
+    expect(payrollOtRes.status).toBe(200);
+    const otPayrollRec = payrollOtRes.json.data.find((r) => r.overtimeRequestId === otId)!;
+    expect(otPayrollRec).toBeTruthy();
+    expect(otPayrollRec.hourlyMultiplier).toBeNull();
+    expect(otPayrollRec.ratePolicyStatus).toBe('PENDING_LHSE_PAYROLL_POLICY');
+    expect(otPayrollRec.approvedPayableMinutes).toBe(105);
+
+    // Export Overtime .xlsx & .pdf + new M13 Report Previews (RPT-LEAVE-BALANCE, RPT-LEAVE-PENDING, RPT-OVERTIME-SUMMARY)
+    const [otXlsx, otPdf, rptBal, rptPend, rptOt, empRptDeny] = await Promise.all([
+      fetch(`${baseUrl}/overtime/export`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${hr.token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ format: 'xlsx', locale: 'lo' }),
+      }),
+      fetch(`${baseUrl}/overtime/export`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${hr.token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ format: 'pdf', locale: 'lo' }),
+      }),
+      apiJson<{ data: { availability: { implemented: boolean }; rows: unknown[] } }>(
+        hr.token,
+        'POST',
+        '/reports/preview',
+        { templateCode: 'RPT-LEAVE-BALANCE' },
+      ),
+      apiJson<{ data: { availability: { implemented: boolean }; rows: unknown[] } }>(
+        hr.token,
+        'POST',
+        '/reports/preview',
+        { templateCode: 'RPT-LEAVE-PENDING' },
+      ),
+      apiJson<{
+        data: { availability: { implemented: boolean }; rows: Array<{ requestCode: string }> };
+      }>(hr.token, 'POST', '/reports/preview', {
+        templateCode: 'RPT-OVERTIME-SUMMARY',
+        from: otDate,
+        to: otDate,
+      }),
+      apiJson(emp1.token, 'POST', '/reports/preview', { templateCode: 'RPT-OVERTIME-SUMMARY' }),
+    ]);
+    expect(otXlsx.status).toBe(200);
+    expect(otPdf.status).toBe(200);
+    expect(rptBal.status).toBe(200);
+    expect(rptBal.json.data.availability.implemented).toBe(true);
+    expect(rptPend.status).toBe(200);
+    expect(rptOt.status).toBe(200);
+    expect(rptOt.json.data.rows.some((r) => r.requestCode === otCreate.json.data.requestCode)).toBe(
+      true,
+    );
+    expect(empRptDeny.status).toBe(403);
+  }, 45000);
 });

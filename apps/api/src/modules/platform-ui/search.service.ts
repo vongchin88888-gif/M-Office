@@ -105,6 +105,14 @@ export class SearchService {
         requiredPermission: 'leave:request:view',
       },
       {
+        id: 'route-overtime',
+        route: '/overtime',
+        titleLo: 'ລະບົບຄຸ້ມຄອງວຽກລ່ວງເວລາ / ໂອທີ (M03)',
+        titleEn: 'Overtime Management Center (M03)',
+        moduleCode: 'M03',
+        requiredPermission: 'overtime:request:view',
+      },
+      {
         id: 'route-attendance',
         route: '/attendance',
         titleLo: 'ແຜງຄວບຄຸມການເຂົ້າ-ອອກວຽກ (M03)',
@@ -1117,6 +1125,60 @@ export class SearchService {
           subtitleEn: `${kpi.cycle.cycleCode} · ${kpi.status}`,
           route: `/hr/kpi?evalId=${kpi.id}`,
           moduleCode: 'M02',
+        });
+      }
+    }
+
+    // 13. Permission & Scope-filtered Overtime Requests (M03)
+    if (auth.permissionMap.has('overtime:request:view')) {
+      const { appliedScope: otScope, allowedDepartmentIds: otDeptIds } =
+        this.scopeAuth.assertDepartmentFilterAllowed(auth, 'overtime:request:view');
+      const isSuperAdmin = auth.roleCodes.includes('SUPER_ADMIN');
+      const otOwnClause: Prisma.OvertimeRequestWhereInput = {
+        OR: [
+          { requesterUserId: auth.userId },
+          ...(auth.employeeId ? [{ employeeId: auth.employeeId }] : []),
+        ],
+      };
+      const otScopeClause: Prisma.OvertimeRequestWhereInput = isSuperAdmin
+        ? {}
+        : otScope === 'GLOBAL'
+          ? {}
+          : otScope === 'DEPARTMENT' && otDeptIds
+            ? { OR: [{ departmentId: { in: otDeptIds } }, ...(otOwnClause.OR ?? [])] }
+            : otOwnClause;
+
+      const otRows = await this.prisma.overtimeRequest.findMany({
+        where: {
+          AND: [
+            { deletedAt: null },
+            otScopeClause,
+            {
+              OR: [
+                { requestCode: { contains: query.q, mode: 'insensitive' as const } },
+                { reasonLo: { contains: query.q, mode: 'insensitive' as const } },
+                { reasonEn: { contains: query.q, mode: 'insensitive' as const } },
+                { employee: { fullNameLo: { contains: query.q, mode: 'insensitive' as const } } },
+                { employee: { fullNameEn: { contains: query.q, mode: 'insensitive' as const } } },
+              ],
+            },
+          ],
+        },
+        include: { employee: { select: { fullNameLo: true, fullNameEn: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      });
+
+      for (const ot of otRows) {
+        results.push({
+          id: `ot-${ot.id}`,
+          category: 'OVERTIME_REQUEST',
+          titleLo: `${ot.requestCode} · ${ot.employee.fullNameLo}`,
+          titleEn: `${ot.requestCode} · ${ot.employee.fullNameEn}`,
+          subtitleLo: `${ot.overtimeDateLocal} ${ot.startTimeLocal}-${ot.endTimeLocal} · ${ot.status}`,
+          subtitleEn: `${ot.overtimeDateLocal} ${ot.startTimeLocal}-${ot.endTimeLocal} · ${ot.status}`,
+          route: `/overtime?requestId=${ot.id}`,
+          moduleCode: 'M03',
         });
       }
     }

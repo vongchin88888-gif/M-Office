@@ -294,6 +294,12 @@ export function AppShell({
           visible: hasPermission('leave:request:view'),
         },
         {
+          href: '/overtime',
+          label: t.nav.overtime,
+          icon: Clock,
+          visible: hasPermission('overtime:request:view'),
+        },
+        {
           href: '/attendance',
           label: t.attendance.navDashboard,
           icon: Clock,
@@ -432,6 +438,7 @@ export function AppShell({
       if (path === '/hr/kpi') return t.nav.hrKpi;
       if (path === '/hr/employees/new') return t.hr.addEmployee;
       if (path === '/leave') return t.modules.M04;
+      if (path === '/overtime') return t.nav.overtime;
       if (path === '/attendance') return t.modules.M03;
       if (path === '/attendance/timesheet') return t.attendance.navTimesheet;
       if (path === '/attendance/schedules') return t.attendance.navSchedules;

@@ -347,6 +347,7 @@ export type SearchResultCategory =
   | 'VEHICLE'
   | 'VEHICLE_BOOKING'
   | 'LEAVE_REQUEST'
+  | 'OVERTIME_REQUEST'
   | 'KPI_EVALUATION';
 
 export interface SearchResultItemDto {
@@ -3514,7 +3515,13 @@ export interface VehicleDetailPayload {
 export type LeaveAccrualModeDto = 'UPFRONT_ANNUAL' | 'MONTHLY_PRO_RATA' | 'UNLIMITED';
 export type LeavePortionDto = 'FULL' | 'AM' | 'PM';
 export type LeaveRequestStatusDto =
-  'DRAFT' | 'PENDING_APPROVAL' | 'RETURNED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  | 'DRAFT'
+  | 'PENDING_APPROVAL'
+  | 'RETURNED'
+  | 'APPROVED'
+  | 'CANCELLATION_PENDING'
+  | 'REJECTED'
+  | 'CANCELLED';
 export type LeaveLedgerTxTypeDto =
   | 'GRANT'
   | 'CARRYOVER'
@@ -3523,7 +3530,14 @@ export type LeaveLedgerTxTypeDto =
   | 'RELEASE_RESERVE'
   | 'DEDUCT'
   | 'ADJUSTMENT'
-  | 'REVERSAL';
+  | 'REVERSAL'
+  | 'EXPIRE'
+  | 'REFUND';
+export type LeaveEntitlementStatusDto = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+export type OvertimeRequestStatusDto =
+  'DRAFT' | 'PENDING_APPROVAL' | 'RETURNED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type OvertimeCategoryDto =
+  'WEEKDAY_AFTER_SHIFT' | 'WEEKEND_OFF_DAY' | 'PUBLIC_HOLIDAY' | 'UNSPECIFIED';
 
 export interface LeaveTypeDto {
   id: string;
@@ -3565,7 +3579,50 @@ export interface LeavePolicyDto {
   minTenureMonths: number;
   requiresAttachmentAfterDays: number | null;
   effectiveFromYear: number;
+  carryoverExpiryMonth: number | null;
+  carryoverExpiryDay: number | null;
+  entitlementExpiresOn: string | null;
+  isPlaceholder: boolean;
+  isApprovedPolicy: boolean;
+  approvedAtUtc: string | null;
   isActive: boolean;
+}
+
+export interface LeaveEntitlementDto {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameLo: string;
+  employeeNameEn: string;
+  departmentCode: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeNameLo: string;
+  leaveTypeNameEn: string;
+  leavePolicyId: string | null;
+  year: number;
+  entitledDays: number;
+  carriedOverDays: number;
+  expiredDays: number;
+  validFromLocal: string;
+  expiresAtLocal: string | null;
+  status: LeaveEntitlementStatusDto;
+  note: string | null;
+  createdAtUtc: string;
+}
+
+export interface HolidayCalendarDto {
+  id: string;
+  code: string;
+  year: number;
+  nameLo: string;
+  nameEn: string;
+  departmentId: string | null;
+  departmentCode: string | null;
+  timezone: string;
+  isDefault: boolean;
+  isActive: boolean;
+  holidaysCount: number;
 }
 
 export interface LeaveBalanceDto {
@@ -3591,9 +3648,12 @@ export interface LeaveBalanceDto {
   carriedOverDays: number;
   accruedDays: number;
   adjustedDays: number;
+  expiredDays: number;
   pendingDays: number;
   usedDays: number;
   availableDays: number;
+  expiresAtLocal: string | null;
+  carryoverExpiresAtLocal: string | null;
   updatedAtUtc: string;
 }
 
@@ -3648,6 +3708,7 @@ export interface LeaveRequestRowDto {
   handoverNotes: string | null;
   status: LeaveRequestStatusDto;
   workflowInstanceId: string | null;
+  cancellationWorkflowInstanceId: string | null;
   submittedAtUtc: string | null;
   decidedAtUtc: string | null;
   cancelledAtUtc: string | null;
@@ -3737,6 +3798,9 @@ export interface LeaveDashboardPayload {
   };
   leaveTypes: LeaveTypeDto[];
   policies: LeavePolicyDto[];
+  entitlements?: LeaveEntitlementDto[];
+  recentTransactions?: LeaveBalanceLedgerDto[];
+  holidayCalendars?: HolidayCalendarDto[];
   myBalances: LeaveBalanceDto[];
   teamBalances: {
     items: LeaveBalanceDto[];
@@ -3881,4 +3945,107 @@ export interface KpiDashboardPayload {
     pageSize: number;
   };
   departments: DepartmentDto[];
+  advisoryNotice?: {
+    employmentDecisionAutomation: false;
+    messageLo: string;
+    messageEn: string;
+  };
+}
+
+export interface OvertimeRequestRowDto {
+  id: string;
+  requestCode: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeNameLo: string;
+  employeeNameEn: string;
+  departmentId: string;
+  departmentCode: string;
+  departmentNameLo: string;
+  departmentNameEn: string;
+  overtimeDateLocal: string;
+  startTimeLocal: string;
+  endTimeLocal: string;
+  requestedMinutes: number;
+  actualVerifiedMinutes: number | null;
+  approvedPayableMinutes: number | null;
+  category: OvertimeCategoryDto;
+  reasonLo: string;
+  reasonEn: string;
+  status: OvertimeRequestStatusDto;
+  workflowInstanceId: string | null;
+  payrollPolicyNote: string | null;
+  submittedAtUtc: string | null;
+  decidedAtUtc: string | null;
+  verifiedAtUtc: string | null;
+  cancelledAtUtc: string | null;
+  cancellationReason: string | null;
+  createdAtUtc: string;
+  canApprove: boolean;
+  canCancel: boolean;
+}
+
+export interface OvertimeDashboardPayload {
+  policyNotice: {
+    multipliersHardcoded: false;
+    ratePolicyStatus: 'PENDING_LHSE_PAYROLL_POLICY';
+    messageLo: string;
+    messageEn: string;
+  };
+  kpis: {
+    totalRequests: number;
+    pendingApprovalCount: number;
+    approvedCount: number;
+    requestedHoursTotal: number;
+    verifiedHoursTotal: number;
+    approvedPayableHoursTotal: number;
+  };
+  charts: {
+    byStatus: ChartBucketItem[];
+    byCategory: Array<{ category: OvertimeCategoryDto; count: number; hours: number }>;
+    byDepartment: Array<{
+      departmentId: string;
+      code: string;
+      labelLo: string;
+      labelEn: string;
+      requestsCount: number;
+      hoursTotal: number;
+    }>;
+  };
+  requests: {
+    items: OvertimeRequestRowDto[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+  departments: DepartmentDto[];
+}
+
+export interface PayrollLeaveIntegrationRecordDto {
+  requestId: string;
+  requestCode: string;
+  employeeId: string;
+  employeeCode: string;
+  departmentCode: string;
+  leaveTypeCode: string;
+  isPaid: boolean;
+  startDateLocal: string;
+  endDateLocal: string;
+  totalDays: number;
+  ratePolicyStatus: 'CONFIGURED_BY_LEAVE_TYPE';
+}
+
+export interface OvertimePayrollIntegrationRecordDto {
+  overtimeRequestId: string;
+  requestCode: string;
+  employeeId: string;
+  employeeCode: string;
+  departmentCode: string;
+  overtimeDateLocal: string;
+  category: OvertimeCategoryDto;
+  requestedMinutes: number;
+  actualVerifiedMinutes: number | null;
+  approvedPayableMinutes: number;
+  hourlyMultiplier: null;
+  ratePolicyStatus: 'PENDING_LHSE_PAYROLL_POLICY';
 }

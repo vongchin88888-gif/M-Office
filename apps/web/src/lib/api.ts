@@ -1979,12 +1979,79 @@ export const leaveApi = {
     minTenureMonths?: number;
     requiresAttachmentAfterDays?: number | null;
     effectiveFromYear?: number;
+    carryoverExpiryMonth?: number | null;
+    carryoverExpiryDay?: number | null;
+    entitlementExpiresOn?: string | null;
+    isPlaceholder?: boolean;
+    isApprovedPolicy?: boolean;
     isActive?: boolean;
   }) =>
     apiRequest<ApiSuccessEnvelope<LeavePolicyDto>>('/leave/policies', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  approvePolicy: (id: string) =>
+    apiRequest<ApiSuccessEnvelope<LeavePolicyDto>>(`/leave/policies/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  listEntitlements: (params?: { year?: number; employeeId?: string; departmentId?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.year) q.set('year', String(params.year));
+    if (params?.employeeId) q.set('employeeId', params.employeeId);
+    if (params?.departmentId) q.set('departmentId', params.departmentId);
+    const qs = q.toString();
+    return apiRequest<ApiSuccessEnvelope<import('@moffice/types').LeaveEntitlementDto[]>>(
+      `/leave/entitlements${qs ? `?${qs}` : ''}`,
+    );
+  },
+  createEntitlement: (body: {
+    employeeId: string;
+    leaveTypeId: string;
+    leavePolicyId?: string | null;
+    year: number;
+    entitledDays: number;
+    carriedOverDays?: number;
+    validFromLocal: string;
+    expiresAtLocal?: string | null;
+    note?: string | null;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').LeaveEntitlementDto>>(
+      '/leave/entitlements',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  expireSweep: (body: { asOfDateLocal?: string; year?: number } = {}) =>
+    apiRequest<ApiSuccessEnvelope<{ expiredCount: number; asOfDateLocal: string }>>(
+      '/leave/entitlements/expire-sweep',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  listTransactions: (params?: { employeeId?: string; departmentId?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.employeeId) q.set('employeeId', params.employeeId);
+    if (params?.departmentId) q.set('departmentId', params.departmentId);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return apiRequest<ApiSuccessEnvelope<import('@moffice/types').LeaveBalanceLedgerDto[]>>(
+      `/leave/transactions${qs ? `?${qs}` : ''}`,
+    );
+  },
+  listHolidayCalendars: (year?: number) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').HolidayCalendarDto[]>>(
+      `/leave/holiday-calendars${year ? `?year=${year}` : ''}`,
+    ),
+  createHolidayCalendar: (body: {
+    code: string;
+    year: number;
+    nameLo: string;
+    nameEn: string;
+    departmentId?: string | null;
+    isDefault?: boolean;
+    isActive?: boolean;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').HolidayCalendarDto>>(
+      '/leave/holiday-calendars',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
   listBalances: (params?: { year?: number; employeeId?: string; departmentId?: string }) => {
     const q = new URLSearchParams();
     if (params?.year) q.set('year', String(params.year));
@@ -2069,8 +2136,98 @@ export const leaveApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  requestCancellation: (id: string, body: { reason: string }) =>
+    apiRequest<ApiSuccessEnvelope<LeaveRequestDetailDto>>(`/leave/requests/${id}/cancel-request`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   attachmentDownloadUrl: (requestId: string, fileId: string) =>
     `${getApiBaseUrl()}/leave/requests/${requestId}/attachments/${fileId}`,
+};
+
+export const overtimeApi = {
+  dashboard: (params?: {
+    from?: string;
+    to?: string;
+    departmentId?: string;
+    status?: string;
+    category?: string;
+    scopeView?: 'ALL' | 'MY' | 'DEPARTMENT';
+    search?: string;
+    crossFilterKey?: string;
+    crossFilterValue?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') q.set(k, String(v));
+      });
+    }
+    const qs = q.toString();
+    return apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeDashboardPayload>>(
+      `/overtime/dashboard${qs ? `?${qs}` : ''}`,
+    );
+  },
+  createRequest: (body: {
+    employeeId?: string;
+    overtimeDateLocal: string;
+    startTimeLocal: string;
+    endTimeLocal: string;
+    category?: import('@moffice/types').OvertimeCategoryDto;
+    reasonLo: string;
+    reasonEn?: string;
+    submitNow?: boolean;
+  }) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeRequestRowDto>>(
+      '/overtime/requests',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  updateRequest: (
+    id: string,
+    body: Partial<{
+      overtimeDateLocal: string;
+      startTimeLocal: string;
+      endTimeLocal: string;
+      category: import('@moffice/types').OvertimeCategoryDto;
+      reasonLo: string;
+      reasonEn: string;
+      submitNow: boolean;
+    }>,
+  ) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeRequestRowDto>>(
+      `/overtime/requests/${id}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+    ),
+  submitRequest: (id: string) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeRequestRowDto>>(
+      `/overtime/requests/${id}/submit`,
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
+  decideRequest: (
+    id: string,
+    body: { decision: 'APPROVE' | 'REJECT' | 'RETURN'; comment?: string | null },
+  ) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeRequestRowDto>>(
+      `/overtime/requests/${id}/decide`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  verifyActual: (
+    id: string,
+    body: { actualVerifiedMinutes?: number; approvedPayableMinutes?: number } = {},
+  ) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeRequestRowDto>>(
+      `/overtime/requests/${id}/verify-actual`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  cancelRequest: (id: string, body: { reason: string }) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').OvertimeRequestRowDto>>(
+      `/overtime/requests/${id}/cancel`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
 };
 
 export const hrKpiApi = {
@@ -2155,6 +2312,10 @@ export const hrKpiApi = {
     }),
   getEvaluation: (id: string) =>
     apiRequest<ApiSuccessEnvelope<KpiEvaluationDetailDto>>(`/hr/kpi/evaluations/${id}`),
+  history: (employeeId: string) =>
+    apiRequest<ApiSuccessEnvelope<import('@moffice/types').KpiEvaluationRowDto[]>>(
+      `/hr/kpi/history/${employeeId}`,
+    ),
   submitSelfAssessment: (
     id: string,
     body: {

@@ -535,6 +535,18 @@ export class HrController {
     return { data, meta: this.meta(req) };
   }
 
+  @Get('kpi/history/:employeeId')
+  @RequirePermissions('hr:kpi:view')
+  @ApiOperation({ summary: 'Get historical KPI evaluations for an authorized employee' })
+  async getKpiHistory(
+    @CurrentUser() auth: AuthContext,
+    @Param('employeeId', ParseUUIDPipe) employeeId: string,
+    @Req() req: RequestWithAuth,
+  ) {
+    const data = await this.hrKpiService.getPerformanceHistory(auth, employeeId);
+    return { data, meta: this.meta(req) };
+  }
+
   @Post('kpi/evaluations/:id/self-assessment')
   @RequirePermissions('hr:kpi:create')
   @HttpCode(HttpStatus.OK)
