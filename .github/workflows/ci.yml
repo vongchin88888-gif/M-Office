@@ -153,7 +153,14 @@ jobs:
 
       - name: Verify append-only immutability triggers in PostgreSQL
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 >/dev/null
+          if [ -d /usr/lib/postgresql/16/bin ]; then
+            export PATH="/usr/lib/postgresql/16/bin:$PATH"
+            echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+            echo "PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          fi
+          pg_dump --version
+          pg_restore --version
           TRIGGER_COUNT=$(psql "postgresql://postgres:ci_postgres_password@127.0.0.1:5432/moffice_ci" -tAc "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'trg_%_immutable';")
           echo "Detected immutability triggers: $TRIGGER_COUNT"
           if [ "$TRIGGER_COUNT" -lt 5 ]; then
