@@ -1,0 +1,35 @@
+# Dependencies & build artifacts
+node_modules/
+.pnpm-store/
+.next/
+.turbo/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# Environment & local private storage
+.env
+.env.local
+.env.*.local
+.local-storage/
+.gateway-queue/
+dump.rdb
+*.rdb
+backups/
+*.bak
+
+# Test artifacts & reports
+test-results/
+playwright-report/
+blob-report/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+~$*.docx
+~$*.xlsx

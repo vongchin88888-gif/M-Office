@@ -1,0 +1,31 @@
+{
+  "name": "@moffice/attendance-gateway",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@moffice/types": "workspace:*",
+    "@moffice/validation": "workspace:*",
+    "@nestjs/common": "11.2.12",
+    "@nestjs/config": "4.0.2",
+    "@nestjs/core": "11.2.12",
+    "@nestjs/platform-express": "11.2.12",
+    "dotenv": "16.5.0",
+    "ioredis": "6.1.0",
+    "nestjs-pino": "5.3.2",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "11.0.7",
+    "@types/express": "5.0.2",
+    "typescript": "5.8.3"
+  }
+}

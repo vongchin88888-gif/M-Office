@@ -1,0 +1,38 @@
+groups:
+  - name: moffice-production-alerts
+    rules:
+      - alert: MOfficeApiDown
+        expr: up{job="moffice-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'M-Office API target is unreachable'
+          description: 'Prometheus cannot scrape M-Office API /health/prometheus for >1 minute.'
+
+      - alert: MOfficeDatabaseOrRedisDegraded
+        expr: moffice_dependency_up{dependency=~"postgres|redis|storage"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Core M-Office infrastructure dependency degraded'
+          description: 'PostgreSQL, Redis, or Private Storage reported down on /health/prometheus.'
+
+      - alert: MOfficeEncryptedBackupMissingOrFailed
+        expr: moffice_backup_hours_since_last_verified > 48
+        for: 15m
+        labels:
+          severity: high
+        annotations:
+          summary: 'Encrypted PostgreSQL backup / restore drill stale (>48h)'
+          description: 'Verify BackupService daily job BKP-DAILY-0200 and run pnpm backup:drill.'
+
+      - alert: MOfficeZktecoDeviceOffline
+        expr: moffice_biometric_devices_degraded_or_offline > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Biometric terminal offline or degraded'
+          description: 'Inspect /attendance/devices and attendance-gateway persistent queue.'

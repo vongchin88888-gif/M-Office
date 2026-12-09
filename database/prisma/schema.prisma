@@ -1,0 +1,2880 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Locale {
+  lo
+  en
+}
+
+enum DataScope {
+  GLOBAL
+  DEPARTMENT
+  ASSIGNED
+  OWN
+}
+
+enum PermissionAction {
+  VIEW
+  CREATE
+  UPDATE
+  DELETE
+  APPROVE
+  REJECT
+  EXPORT
+  ASSIGN
+  MANAGE
+  AUDIT
+}
+
+enum SecuritySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AuthTokenType {
+  ACTIVATION
+  PASSWORD_RESET
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  PROBATION
+  ON_LEAVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum EmploymentHistoryEventType {
+  HIRED
+  PROMOTED
+  TRANSFERRED
+  CONTRACT_RENEWED
+  STATUS_CHANGED
+  MANAGER_CHANGED
+  DEACTIVATED
+  REACTIVATED
+}
+
+enum ContractType {
+  PERMANENT
+  FIXED_TERM
+  PROBATION
+  CONSULTANT
+}
+
+enum ContractStatus {
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  TERMINATED
+}
+
+enum EmployeeDocType {
+  NATIONAL_ID
+  CV
+  CONTRACT
+  CERTIFICATE
+  PHOTO
+  OTHER
+}
+
+enum FileObjectStatus {
+  PENDING
+  ACTIVE
+  DELETED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  LEAVE
+  ABSENT
+  HOLIDAY
+  BUSINESS_TRIP
+  MISSING_PUNCH
+  NOT_YET_DUE
+}
+
+enum AttendancePunchSource {
+  MANUAL_IMPORT
+  MANUAL_ENTRY
+  CORRECTION
+  DEVICE_SYNC
+  WEB_CHECK
+  USB_IMPORT
+}
+
+enum AttendanceVerifyMode {
+  FINGERPRINT
+  CARD
+  PIN
+  MANUAL
+  IMPORT
+}
+
+enum AttendanceInOutState {
+  CHECK_IN
+  CHECK_OUT
+  BREAK_OUT
+  BREAK_IN
+  AUTO
+}
+
+enum AttendanceCorrectionType {
+  MISSING_CHECK_IN
+  MISSING_CHECK_OUT
+  MISSING_BOTH
+  TIME_ADJUSTMENT
+  BUSINESS_TRIP
+}
+
+enum CorrectionApprovalStatus {
+  PENDING
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum HolidayScope {
+  NATIONAL
+  ORGANIZATION
+  DEPARTMENT
+}
+
+enum DeviceModel {
+  ZKTECO_K50
+}
+
+enum DeviceConnectionMode {
+  TCP_IP
+  USB_IMPORT
+  MOCK
+}
+
+enum DeviceHealthStatus {
+  ONLINE
+  OFFLINE
+  DEGRADED
+  STANDBY
+  UNCONFIGURED
+}
+
+enum HardwareCompatibilityStatus {
+  PENDING_PHYSICAL_TEST
+  PRECHECK_PASSED
+  PHYSICAL_VERIFIED
+  FAILED
+}
+
+enum DeviceSyncTrigger {
+  SCHEDULED_POLL
+  RECONCILIATION
+  MANUAL_ADMIN
+  USB_UPLOAD
+  WEBHOOK_PUSH
+  RETRY_QUEUE
+}
+
+enum DeviceSyncStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  BLOCKED
+}
+
+enum QuarantineStatus {
+  UNMAPPED
+  RESOLVED
+  IGNORED
+}
+
+enum FailedEventStatus {
+  PENDING_RETRY
+  FAILED
+  RESOLVED
+  DISMISSED
+}
+
+enum ApprovalRequestType {
+  ATTENDANCE_CORRECTION
+  LEAVE_REQUEST
+  DOCUMENT_APPROVAL
+  ASSET_TRANSFER
+  VEHICLE_BOOKING
+  INTERNAL_REQUEST
+}
+
+enum WorkflowStepExecutionMode {
+  SEQUENTIAL
+  PARALLEL_ALL
+  PARALLEL_ANY
+}
+
+enum WorkflowApproverType {
+  DIRECT_MANAGER
+  DEPARTMENT_HEAD
+  ROLE
+  NAMED_USER
+  REQUESTER_DEPARTMENT_ROLE
+}
+
+enum WorkflowInstanceStatus {
+  PENDING
+  IN_REVIEW
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum WorkflowTaskStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  RETURNED
+  CANCELLED
+  SKIPPED
+}
+
+enum ApprovalActionType {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  RETURNED_FOR_CORRECTION
+  RESUBMITTED
+  CANCELLED
+  DELEGATED
+  ESCALATED
+  REMINDER_SENT
+  SKIPPED
+}
+
+enum DocumentDirection {
+  INCOMING
+  OUTGOING
+  INTERNAL_MEMO
+}
+
+enum DocumentConfidentiality {
+  PUBLIC
+  INTERNAL
+  DEPARTMENT_RESTRICTED
+  CONFIDENTIAL
+  SECRET
+}
+
+enum DocumentStatus {
+  DRAFT
+  SUBMITTED
+  REVIEWING
+  APPROVED
+  DISPATCHED
+  RETURNED
+  REJECTED
+  ARCHIVED
+}
+
+enum MalwareScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  REJECTED
+}
+
+enum DocumentRoutingDirective {
+  FOR_ACTION
+  FOR_REVIEW
+  FOR_INFORMATION
+  FOR_SIGNATURE
+  FOR_ARCHIVE
+}
+
+enum DocumentAccessType {
+  VIEW_METADATA
+  PREVIEW_PDF
+  DOWNLOAD
+  VERIFY_QR
+  ROUTED
+  ACKNOWLEDGED
+  EXPORT
+}
+
+model Organization {
+  id            String   @id @default(uuid()) @db.Uuid
+  code          String   @unique @db.VarChar(32)
+  nameLo        String   @map("name_lo") @db.VarChar(200)
+  nameEn        String   @map("name_en") @db.VarChar(200)
+  defaultLocale Locale   @default(lo) @map("default_locale")
+  timezone      String   @default("Asia/Vientiane") @db.VarChar(64)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  departments Department[]
+  positions   Position[]
+  roles       Role[]
+  configs     SystemConfig[]
+
+  @@map("organizations")
+}
+
+model Department {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  code           String    @unique @db.VarChar(32)
+  nameLo         String    @map("name_lo") @db.VarChar(200)
+  nameEn         String    @map("name_en") @db.VarChar(200)
+  descriptionLo  String?   @map("description_lo") @db.VarChar(500)
+  descriptionEn  String?   @map("description_en") @db.VarChar(500)
+  parentId       String?   @map("parent_id") @db.Uuid
+  headEmployeeId String?   @map("head_employee_id") @db.Uuid
+  sortOrder      Int       @default(0) @map("sort_order")
+  isPlaceholder  Boolean   @default(false) @map("is_placeholder")
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent       Department?         @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children     Department[]        @relation("DepartmentHierarchy")
+  headEmployee Employee?           @relation("DepartmentHead", fields: [headEmployeeId], references: [id], onDelete: SetNull)
+  positions    Position[]
+  employees    Employee[]          @relation("DepartmentEmployees")
+  userRoles                UserRole[]
+  historyFrom              EmploymentHistory[] @relation("HistoryFromDept")
+  historyTo                EmploymentHistory[] @relation("HistoryToDept")
+  workSchedules            WorkSchedule[]
+  holidays                 Holiday[]
+  attendanceDailySnapshots AttendanceDaily[]   @relation("AttendanceDepartmentSnapshot")
+  biometricDevices         BiometricDevice[]
+  workflowSteps            WorkflowStep[]
+  workflowInstances        WorkflowInstance[]
+  approvalDelegations      Delegation[]
+  docRegistries            DocumentRegistry[]
+  ownedDocuments           Document[]          @relation("DocumentOwnerDept")
+  documentRoutingsFrom     DocumentRouting[]   @relation("RoutingFromDept")
+  documentRoutingsTo       DocumentRouting[]   @relation("RoutingToDept")
+  documentRecipients       DocumentRecipient[]
+  projects                 Project[]
+  tasks                    Task[]
+  meetingSeries            MeetingSeries[]
+  roomBookings             RoomBooking[]
+  essProfileChangeRequests EssProfileChangeRequest[]
+  reportSchedules          ReportSchedule[]
+  vehicles                 Vehicle[]
+  vehicleRequests          VehicleRequest[]
+
+  @@index([organizationId, isActive])
+  @@index([parentId])
+  @@index([headEmployeeId])
+  @@map("departments")
+}
+
+model JobGrade {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique @db.VarChar(32)
+  nameLo    String     @map("name_lo") @db.VarChar(120)
+  nameEn    String     @map("name_en") @db.VarChar(120)
+  rankOrder Int        @default(1) @map("rank_order")
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  positions Position[]
+
+  @@map("job_grades")
+}
+
+model Position {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  departmentId   String?   @map("department_id") @db.Uuid
+  jobGradeId     String?   @map("job_grade_id") @db.Uuid
+  code           String    @unique @db.VarChar(32)
+  titleLo        String    @map("title_lo") @db.VarChar(200)
+  titleEn        String    @map("title_en") @db.VarChar(200)
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department   Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  jobGrade     JobGrade?           @relation(fields: [jobGradeId], references: [id], onDelete: SetNull)
+  employees    Employee[]
+  historyFrom  EmploymentHistory[] @relation("HistoryFromPos")
+  historyTo    EmploymentHistory[] @relation("HistoryToPos")
+
+  @@index([organizationId, isActive])
+  @@map("positions")
+}
+
+model Employee {
+  id                 String           @id @default(uuid()) @db.Uuid
+  employeeCode       String           @unique @map("employee_code") @db.VarChar(32)
+  fullNameLo         String           @map("full_name_lo") @db.VarChar(200)
+  fullNameEn         String           @map("full_name_en") @db.VarChar(200)
+  gender             Gender?
+  dateOfBirth        DateTime?        @map("date_of_birth") @db.Date
+  nationalIdEnc      String?          @map("national_id_enc") @db.VarChar(512)
+  nationalIdMasked   String?          @map("national_id_masked") @db.VarChar(64)
+  personalPhone      String?          @map("personal_phone") @db.VarChar(48)
+  workPhone          String?          @map("work_phone") @db.VarChar(48)
+  workEmail          String?          @unique @map("work_email") @db.VarChar(180)
+  addressLo          String?          @map("address_lo") @db.VarChar(500)
+  addressEn          String?          @map("address_en") @db.VarChar(500)
+  salaryGradeNote    String?          @map("salary_grade_note") @db.VarChar(120)
+  departmentId       String           @map("department_id") @db.Uuid
+  positionId         String?          @map("position_id") @db.Uuid
+  managerId          String?          @map("manager_id") @db.Uuid
+  employmentStatus   EmploymentStatus @default(ACTIVE) @map("employment_status")
+  hireDate           DateTime?        @map("hire_date") @db.Date
+  terminatedAt       DateTime?        @map("terminated_at") @db.Date
+  deactivationReason String?          @map("deactivation_reason") @db.VarChar(255)
+  isDemoRecord       Boolean          @default(false) @map("is_demo_record")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime?        @map("deleted_at") @db.Timestamptz(6)
+
+  department        Department          @relation("DepartmentEmployees", fields: [departmentId], references: [id], onDelete: Restrict)
+  position          Position?           @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  manager           Employee?           @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports     Employee[]          @relation("EmployeeManager")
+  headedDepartments Department[]        @relation("DepartmentHead")
+  employmentHistory EmploymentHistory[]
+  contracts             EmployeeContract[]
+  documents             EmployeeDocument[]
+  contacts              EmployeeContact[]
+  employeeShifts        EmployeeShift[]
+  attendanceRawLogs     AttendanceRawLog[]
+  attendanceDaily       AttendanceDaily[]
+  attendanceCorrections AttendanceCorrection[]
+  deviceUserMappings    DeviceUserMapping[]
+  resolvedQuarantines   AttendanceQuarantineEvent[] @relation("QuarantineResolvedEmployee")
+  workflowInstancesRequested WorkflowInstance[]
+  documentsCreated           Document[]                  @relation("DocumentCreatorEmployee")
+  documentRoutingsTo         DocumentRouting[]           @relation("RoutingToEmployee")
+  documentRecipients         DocumentRecipient[]
+  ownedProjects              Project[]                   @relation("ProjectOwnerEmployee")
+  projectMemberships         ProjectMember[]
+  tasksCreated               Task[]                      @relation("TaskCreatorEmployee")
+  taskAssignments            TaskAssignee[]
+  assignedSubtasks           TaskSubtask[]               @relation("SubtaskAssigneeEmployee")
+  organizedMeetingSeries     MeetingSeries[]             @relation("SeriesOrganizerEmployee")
+  organizedRoomBookings      RoomBooking[]               @relation("BookingOrganizerEmployee")
+  chairedMeetings            Meeting[]                   @relation("MeetingChairpersonEmployee")
+  meetingAttendance          MeetingAttendee[]
+  assignedMeetingActionItems MeetingActionItem[]
+  essProfileChangeRequests   EssProfileChangeRequest[]
+  driverProfile              Driver?
+  vehicleRequests            VehicleRequest[]
+  user                  User?
+
+  @@index([departmentId, employmentStatus])
+  @@index([deletedAt, departmentId, employmentStatus])
+  @@index([managerId])
+  @@index([isDemoRecord])
+  @@map("employees")
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  employeeId         String?   @unique @map("employee_id") @db.Uuid
+  username           String    @unique @db.VarChar(64)
+  email              String    @unique @db.VarChar(180)
+  displayNameLo      String    @map("display_name_lo") @db.VarChar(200)
+  displayNameEn      String    @map("display_name_en") @db.VarChar(200)
+  passwordHash       String?   @map("password_hash") @db.VarChar(255)
+  passwordUpdatedAt  DateTime? @map("password_updated_at") @db.Timestamptz(6)
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  mfaEnabled         Boolean   @default(false) @map("mfa_enabled")
+  mfaSecretEnc       String?   @map("mfa_secret_enc") @db.VarChar(255)
+  mfaBackupCodesJson Json?     @map("mfa_backup_codes_json")
+  failedAttempts     Int       @default(0) @map("failed_attempts")
+  isLocked           Boolean   @default(false) @map("is_locked")
+  lockedReason       String?   @map("locked_reason") @db.VarChar(255)
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz(6)
+  isDevOnly          Boolean   @default(false) @map("is_dev_only")
+  isActive           Boolean   @default(true) @map("is_active")
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  employee       Employee?       @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  userRoles      UserRole[]
+  sessions       UserSession[]
+  refreshTokens  RefreshToken[]
+  authTokens     AuthToken[]
+  auditLogs      AuditLog[]
+  securityEvents SecurityEvent[]
+  exportLogs                ExportLog[]
+  files                     FileObject[]
+  notifications             Notification[]
+  widgetPreferences         UserWidgetPreference[]
+  employmentHistoriesAuthored   EmploymentHistory[]    @relation("EmploymentHistoryAuthor")
+  employeeDocumentsUploaded     EmployeeDocument[]     @relation("EmployeeDocumentUploader")
+  employeeShiftsAssigned         EmployeeShift[]             @relation("EmployeeShiftAssigner")
+  attendanceRawLogsCreated       AttendanceRawLog[]          @relation("AttendanceRawCreator")
+  attendanceCorrectionsSubmitted AttendanceCorrection[]      @relation("CorrectionSubmitter")
+  attendanceCorrectionsReviewed  AttendanceCorrection[]      @relation("CorrectionReviewer")
+  authorizedBiometricDevices     BiometricDevice[]           @relation("DevicePhysicalAuthorizer")
+  deviceMappingsCreated          DeviceUserMapping[]         @relation("DeviceMappingAuthor")
+  deviceSyncJobsTriggered        DeviceSyncJob[]             @relation("DeviceSyncTriggerUser")
+  quarantinesResolved            AttendanceQuarantineEvent[] @relation("QuarantineResolver")
+  workflowDefinitionsCreated     WorkflowDefinition[]        @relation("WorkflowDefCreator")
+  workflowVersionsPublished      WorkflowVersion[]           @relation("WorkflowVerPublisher")
+  workflowStepsNamed             WorkflowStep[]              @relation("WorkflowStepNamedApprover")
+  workflowStepsEscalation        WorkflowStep[]              @relation("WorkflowStepEscalationUser")
+  workflowInstancesRequested     WorkflowInstance[]          @relation("WorkflowInstanceRequester")
+  workflowInstancesCompleted     WorkflowInstance[]          @relation("WorkflowInstanceCompleter")
+  workflowTasksAssigned          WorkflowInstanceTask[]      @relation("WorkflowTaskAssignee")
+  workflowTasksEscalated         WorkflowInstanceTask[]      @relation("WorkflowTaskEscalatedUser")
+  workflowTasksCompleted         WorkflowInstanceTask[]      @relation("WorkflowTaskCompleter")
+  approvalActionsActed           ApprovalAction[]            @relation("ApprovalActionActor")
+  approvalActionsAssigned        ApprovalAction[]            @relation("ApprovalActionAssignedApprover")
+  approvalActionsDelegatedFrom   ApprovalAction[]            @relation("ApprovalActionDelegator")
+  delegationsGiven               Delegation[]                @relation("DelegatorUser")
+  delegationsReceived            Delegation[]                @relation("DelegateUser")
+  delegationsRevoked             Delegation[]                @relation("DelegationRevoker")
+  documentsCreated               Document[]                  @relation("DocumentCreatorUser")
+  documentVersionsCreated        DocumentVersion[]
+  documentAttachmentsUploaded    DocumentAttachment[]
+  documentRoutingsFrom           DocumentRouting[]           @relation("RoutingFromUser")
+  documentRecipients             DocumentRecipient[]
+  documentQrTokensCreated        DocumentQrToken[]
+  documentAccessLogs             DocumentAccessLog[]
+  ownedProjects                  Project[]                   @relation("ProjectOwnerUser")
+  projectMemberships             ProjectMember[]             @relation("ProjectMemberUser")
+  projectMembersAdded            ProjectMember[]             @relation("ProjectMemberAdder")
+  tasksCreated                   Task[]                      @relation("TaskCreatorUser")
+  taskAssignments                TaskAssignee[]              @relation("TaskAssigneeUser")
+  taskAssignmentsGiven           TaskAssignee[]              @relation("TaskAssignerUser")
+  subtasksCompleted              TaskSubtask[]               @relation("SubtaskCompleterUser")
+  taskDependenciesCreated        TaskDependency[]            @relation("TaskDependencyCreator")
+  taskComments                   TaskComment[]               @relation("TaskCommentAuthor")
+  taskAttachmentsUploaded        TaskAttachment[]            @relation("TaskAttachmentUploader")
+  taskActivities                 TaskActivity[]              @relation("TaskActivityActor")
+  meetingRoomsCreated            MeetingRoom[]               @relation("RoomCreatorUser")
+  organizedMeetingSeries         MeetingSeries[]             @relation("SeriesOrganizerUser")
+  organizedRoomBookings          RoomBooking[]               @relation("BookingOrganizerUser")
+  cancelledRoomBookings          RoomBooking[]               @relation("BookingCancellerUser")
+  chairedMeetings                Meeting[]                   @relation("MeetingChairpersonUser")
+  meetingMinutesPublished        MeetingMinutes[]            @relation("MinutesPublisherUser")
+  meetingMinutesUpdated          MeetingMinutes[]            @relation("MinutesUpdaterUser")
+  meetingAttachmentsUploaded     MeetingAttachment[]         @relation("MeetingAttachmentUploader")
+  meetingActionItemsCreated      MeetingActionItem[]         @relation("ActionItemCreatorUser")
+  essProfileChangeRequests       EssProfileChangeRequest[]   @relation("EssProfileChangeRequester")
+  essProfileChangesReviewed      EssProfileChangeRequest[]   @relation("EssProfileChangeReviewer")
+  userPreference                 UserPreference?
+  reportSchedulesOwned           ReportSchedule[]            @relation("ReportScheduleOwner")
+  reportExportJobsRequested      ReportExportJob[]           @relation("ReportJobRequester")
+  backupJobsTriggered            BackupJob[]                 @relation("BackupJobTriggerUser")
+  vehiclesCreated                Vehicle[]                   @relation("VehicleCreatorUser")
+  driversCreated                 Driver[]                    @relation("DriverCreatorUser")
+  vehicleRequestsRequested       VehicleRequest[]            @relation("VehicleRequestRequesterUser")
+  vehicleRequestsCancelled       VehicleRequest[]            @relation("VehicleRequestCancellerUser")
+  vehicleRequestsDispatched      VehicleRequest[]            @relation("VehicleRequestDispatcherUser")
+  vehicleRequestsReturned        VehicleRequest[]            @relation("VehicleRequestReturnerUser")
+  vehicleTripLogsLogged          VehicleTripLog[]            @relation("VehicleTripLogAuthor")
+  vehicleFuelLogsLogged          VehicleFuelLog[]            @relation("VehicleFuelLogAuthor")
+  vehicleMaintenanceLogsCreated  VehicleMaintenanceLog[]     @relation("VehicleMaintenanceLogAuthor")
+
+  @@index([isActive, isLocked, isDevOnly])
+  @@map("users")
+}
+
+model Role {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  code           String    @unique @db.VarChar(48)
+  nameLo         String    @map("name_lo") @db.VarChar(160)
+  nameEn         String    @map("name_en") @db.VarChar(160)
+  defaultScope   DataScope @default(OWN) @map("default_scope")
+  isSystem       Boolean   @default(true) @map("is_system")
+  isActive       Boolean   @default(true) @map("is_active")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+  workflowStepsApprover   WorkflowStep[]         @relation("WorkflowStepApproverRole")
+  workflowStepsEscalation WorkflowStep[]         @relation("WorkflowStepEscalationRole")
+  workflowTasksAssigned   WorkflowInstanceTask[] @relation("WorkflowTaskRole")
+
+  @@map("roles")
+}
+
+model Permission {
+  id            String           @id @default(uuid()) @db.Uuid
+  code          String           @unique @db.VarChar(96)
+  moduleCode    String           @map("module_code") @db.VarChar(16)
+  resource      String           @default("general") @db.VarChar(64)
+  action        PermissionAction @default(VIEW)
+  descriptionLo String           @map("description_lo") @db.VarChar(255)
+  descriptionEn String           @map("description_en") @db.VarChar(255)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@index([moduleCode, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String    @map("role_id") @db.Uuid
+  permissionId String    @map("permission_id") @db.Uuid
+  dataScope    DataScope @default(OWN) @map("data_scope")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  roleId            String   @map("role_id") @db.Uuid
+  departmentScopeId String?  @map("department_scope_id") @db.Uuid
+  assignedAt        DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role            Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  departmentScope Department? @relation(fields: [departmentScopeId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId, departmentScopeId])
+  @@index([userId])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  ipAddress     String?   @map("ip_address") @db.VarChar(64)
+  userAgent     String?   @map("user_agent") @db.VarChar(512)
+  lastActiveAt  DateTime  @default(now()) @map("last_active_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokeReason  String?   @map("revoke_reason") @db.VarChar(120)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@index([revokedAt, expiresAt])
+  @@map("user_sessions")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(128)
+  familyId     String    @map("family_id") @db.Uuid
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session UserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model AuthToken {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  tokenType       AuthTokenType @map("token_type")
+  tokenHash       String        @unique @map("token_hash") @db.VarChar(128)
+  expiresAt       DateTime      @map("expires_at") @db.Timestamptz(6)
+  usedAt          DateTime?     @map("used_at") @db.Timestamptz(6)
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, tokenType])
+  @@map("auth_tokens")
+}
+
+model FileObject {
+  id           String           @id @default(uuid()) @db.Uuid
+  bucket       String           @db.VarChar(120)
+  objectKey    String           @unique @map("object_key") @db.VarChar(512)
+  originalName String           @map("original_name") @db.VarChar(255)
+  mimeType     String           @map("mime_type") @db.VarChar(120)
+  sizeBytes    Int              @map("size_bytes")
+  sha256       String?          @db.VarChar(64)
+  moduleCode   String           @map("module_code") @db.VarChar(16)
+  status       FileObjectStatus @default(PENDING)
+  uploadedById String?          @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  uploadedBy                      User?                  @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  employeeContracts               EmployeeContract[]
+  employeeDocuments               EmployeeDocument[]
+  attendanceCorrectionAttachments AttendanceCorrection[]
+  documentVersions                DocumentVersion[]
+  documentAttachments             DocumentAttachment[]
+  taskAttachments                 TaskAttachment[]
+  meetingAttachments              MeetingAttachment[]
+  essProfileChangeAttachments     EssProfileChangeRequest[]
+  reportExportJobs                ReportExportJob[]
+  vehicleFuelReceipts             VehicleFuelLog[]       @relation("VehicleFuelReceiptFile")
+  vehicleMaintenanceReceipts      VehicleMaintenanceLog[] @relation("VehicleMaintenanceReceiptFile")
+
+  @@index([moduleCode, status])
+  @@map("file_objects")
+}
+
+model AuditLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorUserId   String?  @map("actor_user_id") @db.Uuid
+  actorRole     String?  @map("actor_role") @db.VarChar(48)
+  moduleCode    String   @map("module_code") @db.VarChar(16)
+  action        String   @db.VarChar(64)
+  entityType    String   @map("entity_type") @db.VarChar(64)
+  entityId      String?  @map("entity_id") @db.VarChar(64)
+  ipAddress     String?  @map("ip_address") @db.VarChar(64)
+  correlationId String?  @map("correlation_id") @db.VarChar(64)
+  metadataJson  Json?    @map("metadata_json")
+
+  actorUser User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([moduleCode, occurredAt])
+  @@index([entityType, entityId])
+  @@index([occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_logs")
+}
+
+model SecurityEvent {
+  id              String           @id @default(uuid()) @db.Uuid
+  userId          String?          @map("user_id") @db.Uuid
+  usernameAttempt String?          @map("username_attempt") @db.VarChar(180)
+  eventType       String           @map("event_type") @db.VarChar(64)
+  severity        SecuritySeverity @default(LOW)
+  ipAddress       String?          @map("ip_address") @db.VarChar(64)
+  userAgent       String?          @map("user_agent") @db.VarChar(512)
+  correlationId   String?          @map("correlation_id") @db.VarChar(64)
+  detailsJson     Json?            @map("details_json")
+  occurredAt      DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([severity, occurredAt])
+  @@index([eventType, occurredAt])
+  @@index([userId, occurredAt])
+  @@map("security_events")
+}
+
+model ExportLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  moduleCode    String   @map("module_code") @db.VarChar(16)
+  format        String   @db.VarChar(16)
+  filtersJson   Json?    @map("filters_json")
+  rowCount      Int      @default(0) @map("row_count")
+  correlationId String?  @map("correlation_id") @db.VarChar(64)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportExportJobs ReportExportJob[]
+
+  @@index([userId, createdAt])
+  @@index([moduleCode, createdAt])
+  @@map("export_logs")
+}
+
+model SystemConfig {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String   @unique @db.VarChar(120)
+  valueJson      Json     @map("value_json")
+  isEncrypted    Boolean  @default(false) @map("is_encrypted")
+  updatedBy      String?  @map("updated_by") @db.VarChar(64)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("system_configs")
+}
+
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  moduleCode String           @map("module_code") @db.VarChar(16)
+  titleLo    String           @map("title_lo") @db.VarChar(200)
+  titleEn    String           @map("title_en") @db.VarChar(200)
+  messageLo  String           @map("message_lo") @db.VarChar(500)
+  messageEn  String           @map("message_en") @db.VarChar(500)
+  severity   SecuritySeverity @default(LOW)
+  linkRoute  String?          @map("link_route") @db.VarChar(200)
+  isRead     Boolean          @default(false) @map("is_read")
+  readAt     DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model UserWidgetPreference {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  moduleCode      String   @map("module_code") @db.VarChar(16)
+  preferencesJson Json     @map("preferences_json")
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, moduleCode])
+  @@map("user_widget_preferences")
+}
+
+model EmploymentHistory {
+  id               String                     @id @default(uuid()) @db.Uuid
+  employeeId       String                     @map("employee_id") @db.Uuid
+  eventType        EmploymentHistoryEventType @map("event_type")
+  fromDepartmentId String?                    @map("from_department_id") @db.Uuid
+  toDepartmentId   String?                    @map("to_department_id") @db.Uuid
+  fromPositionId   String?                    @map("from_position_id") @db.Uuid
+  toPositionId     String?                    @map("to_position_id") @db.Uuid
+  fromStatus       EmploymentStatus?          @map("from_status")
+  toStatus         EmploymentStatus?          @map("to_status")
+  effectiveDate    DateTime                   @map("effective_date") @db.Date
+  note             String?                    @db.VarChar(500)
+  changedByUserId  String?                    @map("changed_by_user_id") @db.Uuid
+  createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  employee       Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  fromDepartment Department? @relation("HistoryFromDept", fields: [fromDepartmentId], references: [id], onDelete: SetNull)
+  toDepartment   Department? @relation("HistoryToDept", fields: [toDepartmentId], references: [id], onDelete: SetNull)
+  fromPosition   Position?   @relation("HistoryFromPos", fields: [fromPositionId], references: [id], onDelete: SetNull)
+  toPosition     Position?   @relation("HistoryToPos", fields: [toPositionId], references: [id], onDelete: SetNull)
+  changedByUser  User?       @relation("EmploymentHistoryAuthor", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, effectiveDate])
+  @@map("employment_history")
+}
+
+model EmployeeContract {
+  id           String         @id @default(uuid()) @db.Uuid
+  employeeId   String         @map("employee_id") @db.Uuid
+  contractNo   String         @unique @map("contract_no") @db.VarChar(64)
+  contractType ContractType   @map("contract_type")
+  startDate    DateTime       @map("start_date") @db.Date
+  endDate      DateTime?      @map("end_date") @db.Date
+  status       ContractStatus @default(ACTIVE)
+  fileObjectId String?        @map("file_object_id") @db.Uuid
+  notes        String?        @db.VarChar(500)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  fileObject FileObject? @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, endDate])
+  @@index([status, endDate])
+  @@map("employee_contracts")
+}
+
+model EmployeeDocument {
+  id               String          @id @default(uuid()) @db.Uuid
+  employeeId       String          @map("employee_id") @db.Uuid
+  docType          EmployeeDocType @map("doc_type")
+  titleLo          String          @map("title_lo") @db.VarChar(200)
+  titleEn          String          @map("title_en") @db.VarChar(200)
+  fileObjectId     String          @map("file_object_id") @db.Uuid
+  issuedAt         DateTime?       @map("issued_at") @db.Date
+  expiresAt        DateTime?       @map("expires_at") @db.Date
+  isConfidential   Boolean         @default(true) @map("is_confidential")
+  uploadedByUserId String?         @map("uploaded_by_user_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  employee       Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  fileObject     FileObject @relation(fields: [fileObjectId], references: [id], onDelete: Restrict)
+  uploadedByUser User?      @relation("EmployeeDocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, docType])
+  @@map("employee_documents")
+}
+
+model EmployeeContact {
+  id             String   @id @default(uuid()) @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  contactName    String   @map("contact_name") @db.VarChar(160)
+  relationshipLo String   @map("relationship_lo") @db.VarChar(80)
+  relationshipEn String   @map("relationship_en") @db.VarChar(80)
+  phone          String   @db.VarChar(48)
+  alternatePhone String?  @map("alternate_phone") @db.VarChar(48)
+  email          String?  @db.VarChar(180)
+  address        String?  @db.VarChar(300)
+  isEmergency    Boolean  @default(true) @map("is_emergency")
+  isPrimary      Boolean  @default(false) @map("is_primary")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, isEmergency])
+  @@map("employee_contacts")
+}
+
+model WorkSchedule {
+  id                       String    @id @default(uuid()) @db.Uuid
+  code                     String    @unique @db.VarChar(32)
+  nameLo                   String    @map("name_lo") @db.VarChar(200)
+  nameEn                   String    @map("name_en") @db.VarChar(200)
+  timezone                 String    @default("Asia/Vientiane") @db.VarChar(64)
+  workingDaysJson          Json      @map("working_days_json")
+  evaluationCutoffLocal    String    @map("evaluation_cutoff_local") @db.VarChar(8)
+  duplicateDebounceSeconds Int       @default(120) @map("duplicate_debounce_seconds")
+  overtimeMinMinutes       Int       @default(30) @map("overtime_min_minutes")
+  overtimeMaxDailyMinutes  Int       @default(240) @map("overtime_max_daily_minutes")
+  departmentId             String?   @map("department_id") @db.Uuid
+  isPlaceholder            Boolean   @default(false) @map("is_placeholder")
+  isDefault                Boolean   @default(false) @map("is_default")
+  isActive                 Boolean   @default(true) @map("is_active")
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  department      Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  shifts          Shift[]
+  employeeShifts  EmployeeShift[]
+  attendanceDaily AttendanceDaily[]
+
+  @@index([isDefault, isActive])
+  @@index([departmentId])
+  @@map("work_schedules")
+}
+
+model Shift {
+  id                           String    @id @default(uuid()) @db.Uuid
+  workScheduleId               String    @map("work_schedule_id") @db.Uuid
+  code                         String    @unique @db.VarChar(32)
+  nameLo                       String    @map("name_lo") @db.VarChar(200)
+  nameEn                       String    @map("name_en") @db.VarChar(200)
+  startTimeLocal               String    @map("start_time_local") @db.VarChar(8)
+  endTimeLocal                 String    @map("end_time_local") @db.VarChar(8)
+  isOvernight                  Boolean   @default(false) @map("is_overnight")
+  breakStartLocal              String?   @map("break_start_local") @db.VarChar(8)
+  breakEndLocal                String?   @map("break_end_local") @db.VarChar(8)
+  breakMinutes                 Int       @default(0) @map("break_minutes")
+  graceLateMinutes             Int       @default(0) @map("grace_late_minutes")
+  graceEarlyLeaveMinutes       Int       @default(0) @map("grace_early_leave_minutes")
+  missingCheckoutCutoffMinutes Int       @default(240) @map("missing_checkout_cutoff_minutes")
+  standardWorkMinutes          Int       @default(480) @map("standard_work_minutes")
+  overtimeEnabled              Boolean   @default(true) @map("overtime_enabled")
+  isPlaceholder                Boolean   @default(false) @map("is_placeholder")
+  isActive                     Boolean   @default(true) @map("is_active")
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  workSchedule    WorkSchedule      @relation(fields: [workScheduleId], references: [id], onDelete: Restrict)
+  employeeShifts  EmployeeShift[]
+  attendanceDaily AttendanceDaily[]
+
+  @@index([workScheduleId, isActive])
+  @@map("shifts")
+}
+
+model EmployeeShift {
+  id               String    @id @default(uuid()) @db.Uuid
+  employeeId       String    @map("employee_id") @db.Uuid
+  workScheduleId   String    @map("work_schedule_id") @db.Uuid
+  shiftId          String    @map("shift_id") @db.Uuid
+  effectiveFrom    DateTime  @map("effective_from") @db.Date
+  effectiveTo      DateTime? @map("effective_to") @db.Date
+  note             String?   @db.VarChar(300)
+  assignedByUserId String?   @map("assigned_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee       Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workSchedule   WorkSchedule @relation(fields: [workScheduleId], references: [id], onDelete: Restrict)
+  shift          Shift        @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  assignedByUser User?        @relation("EmployeeShiftAssigner", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, effectiveFrom, effectiveTo])
+  @@index([shiftId])
+  @@map("employee_shifts")
+}
+
+model Holiday {
+  id           String       @id @default(uuid()) @db.Uuid
+  holidayDate  DateTime     @map("holiday_date") @db.Date
+  year         Int
+  nameLo       String       @map("name_lo") @db.VarChar(200)
+  nameEn       String       @map("name_en") @db.VarChar(200)
+  scope        HolidayScope @default(NATIONAL)
+  departmentId String?      @map("department_id") @db.Uuid
+  isPaid       Boolean      @default(true) @map("is_paid")
+  isRecurring  Boolean      @default(false) @map("is_recurring")
+  isActive     Boolean      @default(true) @map("is_active")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([holidayDate, isActive])
+  @@index([year, scope])
+  @@map("holidays")
+}
+
+model AttendanceRawLog {
+  id                 String                @id @default(uuid()) @db.Uuid
+  employeeId         String?               @map("employee_id") @db.Uuid
+  biometricDeviceId  String?               @map("biometric_device_id") @db.Uuid
+  employeeCodeRaw    String?               @map("employee_code_raw") @db.VarChar(64)
+  deviceUserId       String?               @map("device_user_id") @db.VarChar(64)
+  rawDeviceTimestamp String?               @map("raw_device_timestamp") @db.VarChar(64)
+  punchTimeUtc       DateTime              @map("punch_time_utc") @db.Timestamptz(6)
+  punchType          AttendanceInOutState  @default(AUTO) @map("punch_type")
+  verifyMode         AttendanceVerifyMode  @default(IMPORT) @map("verify_mode")
+  source             AttendancePunchSource @default(MANUAL_IMPORT)
+  sourceRef          String?               @map("source_ref") @db.VarChar(128)
+  dedupeKey          String                @unique @map("dedupe_key") @db.VarChar(160)
+  rawPayloadJson     Json?                 @map("raw_payload_json")
+  createdByUserId    String?               @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  employee            Employee?                   @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  biometricDevice     BiometricDevice?            @relation(fields: [biometricDeviceId], references: [id], onDelete: SetNull)
+  createdByUser       User?                       @relation("AttendanceRawCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  quarantinePromotions AttendanceQuarantineEvent[]
+
+  @@index([employeeId, punchTimeUtc])
+  @@index([biometricDeviceId, punchTimeUtc])
+  @@index([punchTimeUtc])
+  @@map("attendance_raw_logs")
+}
+
+model AttendanceDaily {
+  id                   String           @id @default(uuid()) @db.Uuid
+  employeeId           String           @map("employee_id") @db.Uuid
+  attendanceDate       DateTime         @map("attendance_date") @db.Date
+  departmentIdSnapshot String           @map("department_id_snapshot") @db.Uuid
+  workScheduleId       String?          @map("work_schedule_id") @db.Uuid
+  shiftId              String?          @map("shift_id") @db.Uuid
+  scheduledStartUtc    DateTime?        @map("scheduled_start_utc") @db.Timestamptz(6)
+  scheduledEndUtc      DateTime?        @map("scheduled_end_utc") @db.Timestamptz(6)
+  evaluationCutoffUtc  DateTime?        @map("evaluation_cutoff_utc") @db.Timestamptz(6)
+  firstInUtc           DateTime?        @map("first_in_utc") @db.Timestamptz(6)
+  lastOutUtc           DateTime?        @map("last_out_utc") @db.Timestamptz(6)
+  breakMinutes         Int              @default(0) @map("break_minutes")
+  workedMinutes        Int              @default(0) @map("worked_minutes")
+  regularMinutes       Int              @default(0) @map("regular_minutes")
+  lateMinutes          Int              @default(0) @map("late_minutes")
+  earlyLeaveMinutes    Int              @default(0) @map("early_leave_minutes")
+  overtimeMinutes      Int              @default(0) @map("overtime_minutes")
+  rawPunchCount        Int              @default(0) @map("raw_punch_count")
+  dedupedPunchCount    Int              @default(0) @map("deduped_punch_count")
+  status               AttendanceStatus
+  isScheduled          Boolean          @default(true) @map("is_scheduled")
+  hasApprovedLeave     Boolean          @default(false) @map("has_approved_leave")
+  isHoliday            Boolean          @default(false) @map("is_holiday")
+  isBusinessTrip       Boolean          @default(false) @map("is_business_trip")
+  isCorrected          Boolean          @default(false) @map("is_corrected")
+  notes                String?          @db.VarChar(500)
+  processedAtUtc       DateTime         @default(now()) @map("processed_at_utc") @db.Timestamptz(6)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee           Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  departmentSnapshot Department    @relation("AttendanceDepartmentSnapshot", fields: [departmentIdSnapshot], references: [id], onDelete: Restrict)
+  workSchedule       WorkSchedule? @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
+  shift              Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, attendanceDate])
+  @@index([attendanceDate, status])
+  @@index([departmentIdSnapshot, attendanceDate])
+  @@map("attendance_daily")
+}
+
+model AttendanceCorrection {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  requestCode          String                   @unique @map("request_code") @db.VarChar(48)
+  employeeId           String                   @map("employee_id") @db.Uuid
+  attendanceDate       DateTime                 @map("attendance_date") @db.Date
+  correctionType       AttendanceCorrectionType @map("correction_type")
+  requestedCheckInUtc  DateTime?                @map("requested_check_in_utc") @db.Timestamptz(6)
+  requestedCheckOutUtc DateTime?                @map("requested_check_out_utc") @db.Timestamptz(6)
+  reason               String                   @db.VarChar(500)
+  destination          String?                  @db.VarChar(200)
+  attachmentFileId     String?                  @map("attachment_file_id") @db.Uuid
+  workflowInstanceId   String?                  @map("workflow_instance_id") @db.Uuid
+  status               CorrectionApprovalStatus @default(PENDING)
+  submittedByUserId    String                   @map("submitted_by_user_id") @db.Uuid
+  reviewedByUserId     String?                  @map("reviewed_by_user_id") @db.Uuid
+  reviewedAtUtc        DateTime?                @map("reviewed_at_utc") @db.Timestamptz(6)
+  reviewNote           String?                  @map("review_note") @db.VarChar(500)
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee         Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attachmentFile   FileObject?       @relation(fields: [attachmentFileId], references: [id], onDelete: SetNull)
+  workflowInstance WorkflowInstance? @relation("AttendanceCorrectionWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  submittedByUser  User              @relation("CorrectionSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  reviewedByUser   User?             @relation("CorrectionReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, attendanceDate])
+  @@index([status, createdAt])
+  @@index([workflowInstanceId])
+  @@map("attendance_corrections")
+}
+
+model BiometricDevice {
+  id                          String                      @id @default(uuid()) @db.Uuid
+  deviceCode                  String                      @unique @map("device_code") @db.VarChar(48)
+  nameLo                      String                      @map("name_lo") @db.VarChar(200)
+  nameEn                      String                      @map("name_en") @db.VarChar(200)
+  manufacturer                String                      @default("ZKTeco") @db.VarChar(80)
+  model                       DeviceModel                 @default(ZKTECO_K50)
+  serialNumber                String?                     @map("serial_number") @db.VarChar(64)
+  connectionMode              DeviceConnectionMode        @default(MOCK) @map("connection_mode")
+  locationLabel               String?                     @map("location_label") @db.VarChar(160)
+  departmentId                String?                     @map("department_id") @db.Uuid
+  endpointHostEnc             String?                     @map("endpoint_host_enc") @db.VarChar(512)
+  endpointHostMasked          String?                     @map("endpoint_host_masked") @db.VarChar(120)
+  endpointPort                Int?                        @map("endpoint_port")
+  commKeyEnc                  String?                     @map("comm_key_enc") @db.VarChar(512)
+  credentialKeyId             String                      @unique @map("credential_key_id") @db.VarChar(64)
+  apiKeyHash                  String                      @map("api_key_hash") @db.VarChar(128)
+  hmacSecretEnc               String                      @map("hmac_secret_enc") @db.VarChar(512)
+  tlsRequired                 Boolean                     @default(true) @map("tls_required")
+  timezone                    String                      @default("Asia/Vientiane") @db.VarChar(64)
+  pollingIntervalSec          Int                         @default(60) @map("polling_interval_sec")
+  reconciliationIntervalSec   Int                         @default(900) @map("reconciliation_interval_sec")
+  reconciliationWindowMinutes Int                         @default(1440) @map("reconciliation_window_minutes")
+  clockDriftThresholdSec      Int                         @default(60) @map("clock_drift_threshold_sec")
+  firmwareVersion             String?                     @map("firmware_version") @db.VarChar(64)
+  sdkVersion                  String?                     @map("sdk_version") @db.VarChar(64)
+  hardwareCompatibilityStatus HardwareCompatibilityStatus @default(PENDING_PHYSICAL_TEST) @map("hardware_compatibility_status")
+  readOnlyCommandsVerified    Boolean                     @default(false) @map("read_only_commands_verified")
+  isRealHardwareAuthorized    Boolean                     @default(false) @map("is_real_hardware_authorized")
+  authorizedByUserId          String?                     @map("authorized_by_user_id") @db.Uuid
+  authorizedAtUtc             DateTime?                   @map("authorized_at_utc") @db.Timestamptz(6)
+  authorizationNote           String?                     @map("authorization_note") @db.VarChar(300)
+  isActive                    Boolean                     @default(true) @map("is_active")
+  healthStatus                DeviceHealthStatus          @default(STANDBY) @map("health_status")
+  lastHeartbeatAtUtc          DateTime?                   @map("last_heartbeat_at_utc") @db.Timestamptz(6)
+  lastSuccessfulSyncAtUtc     DateTime?                   @map("last_successful_sync_at_utc") @db.Timestamptz(6)
+  lastSyncCursorUtc           DateTime?                   @map("last_sync_cursor_utc") @db.Timestamptz(6)
+  lastClockDriftSec           Int                         @default(0) @map("last_clock_drift_sec")
+  consecutiveFailures         Int                         @default(0) @map("consecutive_failures")
+  lastErrorMessage            String?                     @map("last_error_message") @db.VarChar(500)
+  totalImportedLogs           Int                         @default(0) @map("total_imported_logs")
+  createdAt                   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                   DateTime?                   @map("deleted_at") @db.Timestamptz(6)
+
+  department       Department?                 @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  authorizedByUser User?                       @relation("DevicePhysicalAuthorizer", fields: [authorizedByUserId], references: [id], onDelete: SetNull)
+  userMappings     DeviceUserMapping[]
+  syncJobs         DeviceSyncJob[]
+  rawLogs          AttendanceRawLog[]
+  quarantineEvents AttendanceQuarantineEvent[]
+  failedEvents     DeviceFailedEvent[]
+  ingestNonces     DeviceIngestNonce[]
+
+  @@index([isActive, healthStatus])
+  @@index([departmentId])
+  @@map("biometric_devices")
+}
+
+model DeviceUserMapping {
+  id                String   @id @default(uuid()) @db.Uuid
+  deviceId          String   @map("device_id") @db.Uuid
+  deviceUserId      String   @map("device_user_id") @db.VarChar(64)
+  deviceUserNameRaw String?  @map("device_user_name_raw") @db.VarChar(160)
+  employeeId        String   @map("employee_id") @db.Uuid
+  isActive          Boolean  @default(true) @map("is_active")
+  mappedByUserId    String?  @map("mapped_by_user_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  device       BiometricDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  employee     Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  mappedByUser User?           @relation("DeviceMappingAuthor", fields: [mappedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([deviceId, deviceUserId])
+  @@index([employeeId])
+  @@map("device_user_mappings")
+}
+
+model DeviceSyncJob {
+  id                String               @id @default(uuid()) @db.Uuid
+  deviceId          String               @map("device_id") @db.Uuid
+  triggerType       DeviceSyncTrigger    @map("trigger_type")
+  adapterType       DeviceConnectionMode @map("adapter_type")
+  status            DeviceSyncStatus
+  startedAtUtc      DateTime             @default(now()) @map("started_at_utc") @db.Timestamptz(6)
+  finishedAtUtc     DateTime?            @map("finished_at_utc") @db.Timestamptz(6)
+  cursorFromUtc     DateTime?            @map("cursor_from_utc") @db.Timestamptz(6)
+  cursorToUtc       DateTime?            @map("cursor_to_utc") @db.Timestamptz(6)
+  fetchedCount      Int                  @default(0) @map("fetched_count")
+  insertedCount     Int                  @default(0) @map("inserted_count")
+  duplicateCount    Int                  @default(0) @map("duplicate_count")
+  quarantinedCount  Int                  @default(0) @map("quarantined_count")
+  failedCount       Int                  @default(0) @map("failed_count")
+  clockDriftSec     Int                  @default(0) @map("clock_drift_sec")
+  queuePendingCount Int                  @default(0) @map("queue_pending_count")
+  triggeredByUserId String?              @map("triggered_by_user_id") @db.Uuid
+  correlationId     String?              @map("correlation_id") @db.VarChar(64)
+  errorMessage      String?              @map("error_message") @db.VarChar(500)
+  detailsJson       Json?                @map("details_json")
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  device           BiometricDevice             @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  triggeredByUser  User?                       @relation("DeviceSyncTriggerUser", fields: [triggeredByUserId], references: [id], onDelete: SetNull)
+  quarantineEvents AttendanceQuarantineEvent[]
+  failedEvents     DeviceFailedEvent[]
+
+  @@index([deviceId, startedAtUtc])
+  @@index([status, startedAtUtc])
+  @@map("device_sync_jobs")
+}
+
+model AttendanceQuarantineEvent {
+  id                 String               @id @default(uuid()) @db.Uuid
+  deviceId           String               @map("device_id") @db.Uuid
+  syncJobId          String?              @map("sync_job_id") @db.Uuid
+  deviceUserId       String               @map("device_user_id") @db.VarChar(64)
+  deviceUserNameRaw  String?              @map("device_user_name_raw") @db.VarChar(160)
+  punchTimeUtc       DateTime             @map("punch_time_utc") @db.Timestamptz(6)
+  rawDeviceTimestamp String               @map("raw_device_timestamp") @db.VarChar(64)
+  verifyMode         AttendanceVerifyMode @default(FINGERPRINT) @map("verify_mode")
+  inOutState         AttendanceInOutState @default(AUTO) @map("in_out_state")
+  dedupeKey          String               @unique @map("dedupe_key") @db.VarChar(200)
+  rawPayloadJson     Json?                @map("raw_payload_json")
+  status             QuarantineStatus     @default(UNMAPPED)
+  resolvedEmployeeId String?              @map("resolved_employee_id") @db.Uuid
+  resolvedByUserId   String?              @map("resolved_by_user_id") @db.Uuid
+  resolvedAtUtc      DateTime?            @map("resolved_at_utc") @db.Timestamptz(6)
+  rawLogId           String?              @map("raw_log_id") @db.Uuid
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  device           BiometricDevice   @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  syncJob          DeviceSyncJob?    @relation(fields: [syncJobId], references: [id], onDelete: SetNull)
+  resolvedEmployee Employee?         @relation("QuarantineResolvedEmployee", fields: [resolvedEmployeeId], references: [id], onDelete: SetNull)
+  resolvedByUser   User?             @relation("QuarantineResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  rawLog           AttendanceRawLog? @relation(fields: [rawLogId], references: [id], onDelete: SetNull)
+
+  @@index([deviceId, status])
+  @@index([deviceId, deviceUserId, status])
+  @@index([punchTimeUtc])
+  @@map("attendance_quarantine_events")
+}
+
+model DeviceFailedEvent {
+  id               String            @id @default(uuid()) @db.Uuid
+  deviceId         String            @map("device_id") @db.Uuid
+  syncJobId        String?           @map("sync_job_id") @db.Uuid
+  externalEventId  String?           @map("external_event_id") @db.VarChar(128)
+  deviceUserId     String?           @map("device_user_id") @db.VarChar(64)
+  rawPayloadJson   Json              @map("raw_payload_json")
+  errorCode        String            @map("error_code") @db.VarChar(64)
+  errorMessage     String            @map("error_message") @db.VarChar(500)
+  retryCount       Int               @default(0) @map("retry_count")
+  status           FailedEventStatus @default(PENDING_RETRY)
+  lastAttemptAtUtc DateTime          @default(now()) @map("last_attempt_at_utc") @db.Timestamptz(6)
+  resolvedAtUtc    DateTime?         @map("resolved_at_utc") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  device  BiometricDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  syncJob DeviceSyncJob?  @relation(fields: [syncJobId], references: [id], onDelete: SetNull)
+
+  @@index([deviceId, status])
+  @@index([status, createdAt])
+  @@map("device_failed_events")
+}
+
+model DeviceIngestNonce {
+  id           String   @id @default(uuid()) @db.Uuid
+  deviceId     String   @map("device_id") @db.Uuid
+  nonce        String   @db.VarChar(128)
+  expiresAtUtc DateTime @map("expires_at_utc") @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  device BiometricDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, nonce])
+  @@index([expiresAtUtc])
+  @@map("device_ingest_nonces")
+}
+
+// ============================================================
+// Phase 09: Shared Digital Approval Engine (M07)
+// ============================================================
+
+model WorkflowDefinition {
+  id                String              @id @default(uuid()) @db.Uuid
+  code              String              @unique @db.VarChar(64)
+  requestType       ApprovalRequestType @map("request_type")
+  moduleCode        String              @map("module_code") @db.VarChar(16)
+  nameLo            String              @map("name_lo") @db.VarChar(200)
+  nameEn            String              @map("name_en") @db.VarChar(200)
+  descriptionLo     String?             @map("description_lo") @db.VarChar(500)
+  descriptionEn     String?             @map("description_en") @db.VarChar(500)
+  allowSelfApproval Boolean             @default(false) @map("allow_self_approval")
+  isSystem          Boolean             @default(false) @map("is_system")
+  isActive          Boolean             @default(true) @map("is_active")
+  activeVersionId   String?             @unique @map("active_version_id") @db.Uuid
+  createdByUserId   String?             @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  versions      WorkflowVersion[]  @relation("WorkflowVersions")
+  activeVersion WorkflowVersion?   @relation("ActiveWorkflowVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  instances     WorkflowInstance[]
+  createdByUser User?              @relation("WorkflowDefCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([requestType, isActive])
+  @@index([moduleCode, isActive])
+  @@map("workflow_definitions")
+}
+
+model WorkflowVersion {
+  id                String    @id @default(uuid()) @db.Uuid
+  definitionId      String    @map("definition_id") @db.Uuid
+  versionNumber     Int       @map("version_number")
+  isPublished       Boolean   @default(false) @map("is_published")
+  changeSummary     String?   @map("change_summary") @db.VarChar(300)
+  publishedByUserId String?   @map("published_by_user_id") @db.Uuid
+  publishedAtUtc    DateTime? @map("published_at_utc") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  definition        WorkflowDefinition  @relation("WorkflowVersions", fields: [definitionId], references: [id], onDelete: Cascade)
+  activeForWorkflow WorkflowDefinition? @relation("ActiveWorkflowVersion")
+  steps             WorkflowStep[]
+  instances         WorkflowInstance[]
+  publishedByUser   User?               @relation("WorkflowVerPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([definitionId, versionNumber])
+  @@index([definitionId, isPublished])
+  @@map("workflow_versions")
+}
+
+model WorkflowStep {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  workflowVersionId      String                    @map("workflow_version_id") @db.Uuid
+  stageOrder             Int                       @map("stage_order")
+  stepOrder              Int                       @map("step_order")
+  stageKey               String                    @map("stage_key") @db.VarChar(48)
+  executionMode          WorkflowStepExecutionMode @default(SEQUENTIAL) @map("execution_mode")
+  nameLo                 String                    @map("name_lo") @db.VarChar(200)
+  nameEn                 String                    @map("name_en") @db.VarChar(200)
+  approverType           WorkflowApproverType      @map("approver_type")
+  approverRoleId         String?                   @map("approver_role_id") @db.Uuid
+  approverUserId         String?                   @map("approver_user_id") @db.Uuid
+  departmentId           String?                   @map("department_id") @db.Uuid
+  conditionJson          Json?                     @map("condition_json")
+  slaHours               Int                       @default(24) @map("sla_hours")
+  reminderHoursBeforeSla Int                       @default(4) @map("reminder_hours_before_sla")
+  escalationTargetType   WorkflowApproverType?     @map("escalation_target_type")
+  escalationRoleId       String?                   @map("escalation_role_id") @db.Uuid
+  escalationUserId       String?                   @map("escalation_user_id") @db.Uuid
+  allowDelegation        Boolean                   @default(true) @map("allow_delegation")
+  requireCommentOnApprove Boolean                  @default(false) @map("require_comment_on_approve")
+  createdAt              DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workflowVersion WorkflowVersion        @relation(fields: [workflowVersionId], references: [id], onDelete: Cascade)
+  approverRole    Role?                  @relation("WorkflowStepApproverRole", fields: [approverRoleId], references: [id], onDelete: SetNull)
+  approverUser    User?                  @relation("WorkflowStepNamedApprover", fields: [approverUserId], references: [id], onDelete: SetNull)
+  department      Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  escalationRole  Role?                  @relation("WorkflowStepEscalationRole", fields: [escalationRoleId], references: [id], onDelete: SetNull)
+  escalationUser  User?                  @relation("WorkflowStepEscalationUser", fields: [escalationUserId], references: [id], onDelete: SetNull)
+  tasks           WorkflowInstanceTask[]
+  actions         ApprovalAction[]
+
+  @@unique([workflowVersionId, stepOrder])
+  @@index([workflowVersionId, stageOrder, stepOrder])
+  @@map("workflow_steps")
+}
+
+model WorkflowInstance {
+  id                         String                 @id @default(uuid()) @db.Uuid
+  instanceCode               String                 @unique @map("instance_code") @db.VarChar(48)
+  definitionId               String                 @map("definition_id") @db.Uuid
+  workflowVersionId          String                 @map("workflow_version_id") @db.Uuid
+  requestType                ApprovalRequestType    @map("request_type")
+  moduleCode                 String                 @map("module_code") @db.VarChar(16)
+  subjectType                String                 @map("subject_type") @db.VarChar(48)
+  subjectId                  String                 @map("subject_id") @db.Uuid
+  subjectCode                String                 @map("subject_code") @db.VarChar(64)
+  titleLo                    String                 @map("title_lo") @db.VarChar(255)
+  titleEn                    String                 @map("title_en") @db.VarChar(255)
+  summaryLo                  String?                @map("summary_lo") @db.VarChar(500)
+  summaryEn                  String?                @map("summary_en") @db.VarChar(500)
+  departmentId               String?                @map("department_id") @db.Uuid
+  requesterUserId            String                 @map("requester_user_id") @db.Uuid
+  requesterEmployeeId        String?                @map("requester_employee_id") @db.Uuid
+  contextJson                Json?                  @map("context_json")
+  attachmentFileIdsJson      Json?                  @map("attachment_file_ids_json")
+  status                     WorkflowInstanceStatus @default(PENDING)
+  currentStageOrder          Int                    @default(1) @map("current_stage_order")
+  submissionRound            Int                    @default(1) @map("submission_round")
+  dueAtUtc                   DateTime?              @map("due_at_utc") @db.Timestamptz(6)
+  lastReminderSentAtUtc      DateTime?              @map("last_reminder_sent_at_utc") @db.Timestamptz(6)
+  lastEscalatedAtUtc         DateTime?              @map("last_escalated_at_utc") @db.Timestamptz(6)
+  submittedAtUtc             DateTime               @default(now()) @map("submitted_at_utc") @db.Timestamptz(6)
+  completedAtUtc             DateTime?              @map("completed_at_utc") @db.Timestamptz(6)
+  completedByUserId          String?                @map("completed_by_user_id") @db.Uuid
+  isLegallyBindingESignature Boolean                @default(false) @map("is_legally_binding_e_signature")
+  createdAt                  DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  definition            WorkflowDefinition     @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  workflowVersion       WorkflowVersion        @relation(fields: [workflowVersionId], references: [id], onDelete: Restrict)
+  department            Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  requesterUser         User                   @relation("WorkflowInstanceRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  requesterEmployee     Employee?              @relation(fields: [requesterEmployeeId], references: [id], onDelete: SetNull)
+  completedByUser       User?                  @relation("WorkflowInstanceCompleter", fields: [completedByUserId], references: [id], onDelete: SetNull)
+  tasks                 WorkflowInstanceTask[]
+  actions               ApprovalAction[]
+  attendanceCorrections AttendanceCorrection[] @relation("AttendanceCorrectionWorkflow")
+  documents             Document[]             @relation("DocumentWorkflow")
+
+  @@unique([subjectType, subjectId])
+  @@index([status, dueAtUtc])
+  @@index([requestType, status])
+  @@index([departmentId, status])
+  @@index([requesterUserId, status])
+  @@map("workflow_instances")
+}
+
+model WorkflowInstanceTask {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  instanceId             String                    @map("instance_id") @db.Uuid
+  workflowStepId         String                    @map("workflow_step_id") @db.Uuid
+  submissionRound        Int                       @default(1) @map("submission_round")
+  stageOrder             Int                       @map("stage_order")
+  stepOrder              Int                       @map("step_order")
+  executionMode          WorkflowStepExecutionMode @map("execution_mode")
+  stepNameLo             String                    @map("step_name_lo") @db.VarChar(200)
+  stepNameEn             String                    @map("step_name_en") @db.VarChar(200)
+  assignedApproverUserId String?                   @map("assigned_approver_user_id") @db.Uuid
+  assignedRoleId         String?                   @map("assigned_role_id") @db.Uuid
+  assignedDepartmentId   String?                   @map("assigned_department_id") @db.Uuid
+  escalatedToUserId      String?                   @map("escalated_to_user_id") @db.Uuid
+  status                 WorkflowTaskStatus        @default(PENDING)
+  dueAtUtc               DateTime?                 @map("due_at_utc") @db.Timestamptz(6)
+  reminderSentAtUtc      DateTime?                 @map("reminder_sent_at_utc") @db.Timestamptz(6)
+  escalatedAtUtc         DateTime?                 @map("escalated_at_utc") @db.Timestamptz(6)
+  completedByUserId      String?                   @map("completed_by_user_id") @db.Uuid
+  completedAtUtc         DateTime?                 @map("completed_at_utc") @db.Timestamptz(6)
+  createdAt              DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  instance         WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  workflowStep     WorkflowStep     @relation(fields: [workflowStepId], references: [id], onDelete: Restrict)
+  assignedApprover User?            @relation("WorkflowTaskAssignee", fields: [assignedApproverUserId], references: [id], onDelete: SetNull)
+  assignedRole     Role?            @relation("WorkflowTaskRole", fields: [assignedRoleId], references: [id], onDelete: SetNull)
+  escalatedToUser  User?            @relation("WorkflowTaskEscalatedUser", fields: [escalatedToUserId], references: [id], onDelete: SetNull)
+  completedByUser  User?            @relation("WorkflowTaskCompleter", fields: [completedByUserId], references: [id], onDelete: SetNull)
+  actions          ApprovalAction[]
+
+  @@index([instanceId, submissionRound, stageOrder, status])
+  @@index([assignedApproverUserId, status])
+  @@index([assignedRoleId, status])
+  @@index([status, dueAtUtc])
+  @@map("workflow_instance_tasks")
+}
+
+model ApprovalAction {
+  id                         String             @id @default(uuid()) @db.Uuid
+  instanceId                 String             @map("instance_id") @db.Uuid
+  taskId                     String?            @map("task_id") @db.Uuid
+  workflowStepId             String?            @map("workflow_step_id") @db.Uuid
+  submissionRound            Int                @default(1) @map("submission_round")
+  stageOrder                 Int                @map("stage_order")
+  stepNameLo                 String             @map("step_name_lo") @db.VarChar(200)
+  stepNameEn                 String             @map("step_name_en") @db.VarChar(200)
+  actionType                 ApprovalActionType @map("action_type")
+  actorUserId                String?            @map("actor_user_id") @db.Uuid
+  assignedApproverUserId     String?            @map("assigned_approver_user_id") @db.Uuid
+  delegatedFromUserId        String?            @map("delegated_from_user_id") @db.Uuid
+  delegationId               String?            @map("delegation_id") @db.Uuid
+  comment                    String?            @db.VarChar(1000)
+  attachmentFileIdsJson      Json?              @map("attachment_file_ids_json")
+  metadataJson               Json?              @map("metadata_json")
+  isLegallyBindingESignature Boolean            @default(false) @map("is_legally_binding_e_signature")
+  nonLegalNoticeCode         String             @default("INTERNAL_WORKFLOW_ATTESTATION_ONLY") @map("non_legal_notice_code") @db.VarChar(80)
+  correlationId              String?            @map("correlation_id") @db.VarChar(64)
+  actedAtUtc                 DateTime           @default(now()) @map("acted_at_utc") @db.Timestamptz(6)
+
+  instance         WorkflowInstance      @relation(fields: [instanceId], references: [id], onDelete: Restrict)
+  task             WorkflowInstanceTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  workflowStep     WorkflowStep?         @relation(fields: [workflowStepId], references: [id], onDelete: SetNull)
+  actorUser        User?                 @relation("ApprovalActionActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  assignedApprover User?                 @relation("ApprovalActionAssignedApprover", fields: [assignedApproverUserId], references: [id], onDelete: SetNull)
+  delegatedFrom    User?                 @relation("ApprovalActionDelegator", fields: [delegatedFromUserId], references: [id], onDelete: SetNull)
+  delegation       Delegation?           @relation(fields: [delegationId], references: [id], onDelete: SetNull)
+
+  @@index([instanceId, actedAtUtc])
+  @@index([actorUserId, actedAtUtc])
+  @@index([actionType, actedAtUtc])
+  @@map("approval_actions")
+}
+
+model Delegation {
+  id              String               @id @default(uuid()) @db.Uuid
+  delegatorUserId String               @map("delegator_user_id") @db.Uuid
+  delegateUserId  String               @map("delegate_user_id") @db.Uuid
+  requestType     ApprovalRequestType? @map("request_type")
+  departmentId    String?              @map("department_id") @db.Uuid
+  reason          String               @db.VarChar(300)
+  validFromUtc    DateTime             @map("valid_from_utc") @db.Timestamptz(6)
+  validToUtc      DateTime             @map("valid_to_utc") @db.Timestamptz(6)
+  isActive        Boolean              @default(true) @map("is_active")
+  revokedAtUtc    DateTime?            @map("revoked_at_utc") @db.Timestamptz(6)
+  revokedByUserId String?              @map("revoked_by_user_id") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  delegator   User             @relation("DelegatorUser", fields: [delegatorUserId], references: [id], onDelete: Cascade)
+  delegate    User             @relation("DelegateUser", fields: [delegateUserId], references: [id], onDelete: Cascade)
+  department  Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  revokedBy   User?            @relation("DelegationRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  actions     ApprovalAction[]
+
+  @@index([delegateUserId, isActive, validFromUtc, validToUtc])
+  @@index([delegatorUserId, isActive])
+  @@map("delegations")
+}
+
+// ============================================================
+// Phase 10: Document Management System (M05)
+// ============================================================
+
+model DocumentCategory {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  code                   String                  @unique @db.VarChar(48)
+  nameLo                 String                  @map("name_lo") @db.VarChar(160)
+  nameEn                 String                  @map("name_en") @db.VarChar(160)
+  defaultConfidentiality DocumentConfidentiality @default(INTERNAL) @map("default_confidentiality")
+  retentionYears         Int                     @default(5) @map("retention_years")
+  isActive               Boolean                 @default(true) @map("is_active")
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  documents Document[]
+
+  @@map("doc_categories")
+}
+
+model DocumentRegistry {
+  id            String            @id @default(uuid()) @db.Uuid
+  code          String            @unique @db.VarChar(48)
+  direction     DocumentDirection
+  nameLo        String            @map("name_lo") @db.VarChar(160)
+  nameEn        String            @map("name_en") @db.VarChar(160)
+  prefixPattern String            @map("prefix_pattern") @db.VarChar(48)
+  fiscalYear    Int               @map("fiscal_year")
+  padLength     Int               @default(4) @map("pad_length")
+  nextSeq       Int               @default(1) @map("next_seq")
+  departmentId  String?           @map("department_id") @db.Uuid
+  isActive      Boolean           @default(true) @map("is_active")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  documents  Document[]
+
+  @@unique([direction, fiscalYear, departmentId])
+  @@index([direction, isActive])
+  @@map("doc_registries")
+}
+
+model Document {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  registryNumber        String                  @unique @map("registry_number") @db.VarChar(64)
+  registryId            String?                 @map("registry_id") @db.Uuid
+  direction             DocumentDirection
+  categoryId            String                  @map("category_id") @db.Uuid
+  confidentiality       DocumentConfidentiality @default(INTERNAL)
+  titleLo               String                  @map("title_lo") @db.VarChar(255)
+  titleEn               String                  @map("title_en") @db.VarChar(255)
+  summaryLo             String?                 @map("summary_lo") @db.VarChar(1000)
+  summaryEn             String?                 @map("summary_en") @db.VarChar(1000)
+  externalRefNumber     String?                 @map("external_ref_number") @db.VarChar(120)
+  externalParty         String?                 @map("external_party") @db.VarChar(200)
+  documentDate          DateTime                @map("document_date") @db.Date
+  dueAtUtc              DateTime?               @map("due_at_utc") @db.Timestamptz(6)
+  ownerDepartmentId     String                  @map("owner_department_id") @db.Uuid
+  createdByUserId       String                  @map("created_by_user_id") @db.Uuid
+  createdByEmployeeId   String?                 @map("created_by_employee_id") @db.Uuid
+  workflowInstanceId    String?                 @map("workflow_instance_id") @db.Uuid
+  currentVersionNo      Int                     @default(0) @map("current_version_no")
+  status                DocumentStatus          @default(DRAFT)
+  malwareScanStatus     MalwareScanStatus       @default(PENDING) @map("malware_scan_status")
+  submittedAtUtc        DateTime?               @map("submitted_at_utc") @db.Timestamptz(6)
+  approvedAtUtc         DateTime?               @map("approved_at_utc") @db.Timestamptz(6)
+  dispatchedAtUtc       DateTime?               @map("dispatched_at_utc") @db.Timestamptz(6)
+  archivedAtUtc         DateTime?               @map("archived_at_utc") @db.Timestamptz(6)
+  archiveCode           String?                 @map("archive_code") @db.VarChar(64)
+  retentionUntil        DateTime?               @map("retention_until") @db.Date
+  physicalLocation      String?                 @map("physical_location") @db.VarChar(160)
+  metadataKeywords      String?                 @map("metadata_keywords") @db.VarChar(500)
+  createdAt             DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?               @map("deleted_at") @db.Timestamptz(6)
+
+  registry          DocumentRegistry?    @relation(fields: [registryId], references: [id], onDelete: SetNull)
+  category          DocumentCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  ownerDepartment   Department           @relation("DocumentOwnerDept", fields: [ownerDepartmentId], references: [id], onDelete: Restrict)
+  createdByUser     User                 @relation("DocumentCreatorUser", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee?            @relation("DocumentCreatorEmployee", fields: [createdByEmployeeId], references: [id], onDelete: SetNull)
+  workflowInstance  WorkflowInstance?    @relation("DocumentWorkflow", fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  versions          DocumentVersion[]
+  attachments       DocumentAttachment[]
+  routings          DocumentRouting[]
+  recipients        DocumentRecipient[]
+  qrTokens          DocumentQrToken[]
+  accessLogs        DocumentAccessLog[]
+  linkedTasks       Task[]               @relation("TaskLinkedDocument")
+
+  @@index([direction, status, ownerDepartmentId])
+  @@index([confidentiality, status])
+  @@index([documentDate])
+  @@index([dueAtUtc, status])
+  @@index([workflowInstanceId])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id                   String            @id @default(uuid()) @db.Uuid
+  documentId           String            @map("document_id") @db.Uuid
+  versionNo            Int               @map("version_no")
+  fileObjectId         String            @map("file_object_id") @db.Uuid
+  changeNote           String?           @map("change_note") @db.VarChar(300)
+  malwareScanStatus    MalwareScanStatus @default(PENDING) @map("malware_scan_status")
+  malwareScannerEngine String?           @map("malware_scanner_engine") @db.VarChar(64)
+  malwareScanDetail    String?           @map("malware_scan_detail") @db.VarChar(300)
+  malwareScanAtUtc     DateTime?         @map("malware_scan_at_utc") @db.Timestamptz(6)
+  createdByUserId      String            @map("created_by_user_id") @db.Uuid
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document      Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  fileObject    FileObject @relation(fields: [fileObjectId], references: [id], onDelete: Restrict)
+  createdByUser User       @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, versionNo])
+  @@map("document_versions")
+}
+
+model DocumentAttachment {
+  id               String            @id @default(uuid()) @db.Uuid
+  documentId       String            @map("document_id") @db.Uuid
+  fileObjectId     String            @map("file_object_id") @db.Uuid
+  label            String            @db.VarChar(160)
+  malwareScanStatus MalwareScanStatus @default(PENDING) @map("malware_scan_status")
+  uploadedByUserId String            @map("uploaded_by_user_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document       Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  fileObject     FileObject @relation(fields: [fileObjectId], references: [id], onDelete: Restrict)
+  uploadedByUser User       @relation(fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([documentId])
+  @@map("document_attachments")
+}
+
+model DocumentRouting {
+  id               String                   @id @default(uuid()) @db.Uuid
+  documentId       String                   @map("document_id") @db.Uuid
+  stepNo           Int                      @map("step_no")
+  fromUserId       String                   @map("from_user_id") @db.Uuid
+  fromDepartmentId String?                  @map("from_department_id") @db.Uuid
+  toDepartmentId   String?                  @map("to_department_id") @db.Uuid
+  toEmployeeId     String?                  @map("to_employee_id") @db.Uuid
+  directive        DocumentRoutingDirective @default(FOR_ACTION)
+  note             String?                  @db.VarChar(500)
+  dueAtUtc         DateTime?                @map("due_at_utc") @db.Timestamptz(6)
+  status           String                   @default("SENT") @db.VarChar(32)
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document       Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  fromUser       User                @relation("RoutingFromUser", fields: [fromUserId], references: [id], onDelete: Restrict)
+  fromDepartment Department?         @relation("RoutingFromDept", fields: [fromDepartmentId], references: [id], onDelete: SetNull)
+  toDepartment   Department?         @relation("RoutingToDept", fields: [toDepartmentId], references: [id], onDelete: SetNull)
+  toEmployee     Employee?           @relation("RoutingToEmployee", fields: [toEmployeeId], references: [id], onDelete: SetNull)
+  recipients     DocumentRecipient[]
+
+  @@index([documentId, stepNo])
+  @@index([toDepartmentId, status])
+  @@index([toEmployeeId, status])
+  @@map("document_routings")
+}
+
+model DocumentRecipient {
+  id                    String    @id @default(uuid()) @db.Uuid
+  documentId            String    @map("document_id") @db.Uuid
+  routingId             String?   @map("routing_id") @db.Uuid
+  recipientDepartmentId String?   @map("recipient_department_id") @db.Uuid
+  recipientUserId       String?   @map("recipient_user_id") @db.Uuid
+  recipientEmployeeId   String?   @map("recipient_employee_id") @db.Uuid
+  isRead                Boolean   @default(false) @map("is_read")
+  readAtUtc             DateTime? @map("read_at_utc") @db.Timestamptz(6)
+  isAcknowledged        Boolean   @default(false) @map("is_acknowledged")
+  acknowledgedAtUtc     DateTime? @map("acknowledged_at_utc") @db.Timestamptz(6)
+  acknowledgmentNote    String?   @map("acknowledgment_note") @db.VarChar(300)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document            Document         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  routing             DocumentRouting? @relation(fields: [routingId], references: [id], onDelete: SetNull)
+  recipientDepartment Department?      @relation(fields: [recipientDepartmentId], references: [id], onDelete: SetNull)
+  recipientUser       User?            @relation(fields: [recipientUserId], references: [id], onDelete: SetNull)
+  recipientEmployee   Employee?        @relation(fields: [recipientEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([documentId, recipientDepartmentId])
+  @@index([recipientUserId, isRead])
+  @@index([recipientEmployeeId, isAcknowledged])
+  @@map("document_recipients")
+}
+
+model DocumentQrToken {
+  id                String    @id @default(uuid()) @db.Uuid
+  documentId        String    @map("document_id") @db.Uuid
+  tokenHash         String    @unique @map("token_hash") @db.VarChar(128)
+  tokenPrefix       String    @map("token_prefix") @db.VarChar(16)
+  expiresAtUtc      DateTime  @map("expires_at_utc") @db.Timestamptz(6)
+  revokedAtUtc      DateTime? @map("revoked_at_utc") @db.Timestamptz(6)
+  createdByUserId   String    @map("created_by_user_id") @db.Uuid
+  lastVerifiedAtUtc DateTime? @map("last_verified_at_utc") @db.Timestamptz(6)
+  verifyCount       Int       @default(0) @map("verify_count")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdByUser User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([documentId, expiresAtUtc])
+  @@map("document_qr_tokens")
+}
+
+model DocumentAccessLog {
+  id            String             @id @default(uuid()) @db.Uuid
+  documentId    String             @map("document_id") @db.Uuid
+  userId        String?            @map("user_id") @db.Uuid
+  accessType    DocumentAccessType @map("access_type")
+  granted       Boolean            @default(true)
+  reason        String?            @db.VarChar(300)
+  ipAddress     String?            @map("ip_address") @db.VarChar(64)
+  correlationId String?            @map("correlation_id") @db.VarChar(64)
+  accessedAtUtc DateTime           @default(now()) @map("accessed_at_utc") @db.Timestamptz(6)
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([documentId, accessedAtUtc])
+  @@index([userId, accessedAtUtc])
+  @@map("document_access_logs")
+}
+
+// ============================================================
+// Phase 11: Task & Project Management (M06)
+// ============================================================
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum ProjectMemberRole {
+  LEAD
+  MEMBER
+  VIEWER
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatusCategory {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+}
+
+enum TaskDependencyType {
+  FINISH_TO_START
+  START_TO_START
+  FINISH_TO_FINISH
+}
+
+enum TaskRecurrenceRule {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum TaskActivityAction {
+  CREATED
+  UPDATED
+  STATUS_CHANGED
+  PROGRESS_CHANGED
+  ASSIGNED
+  UNASSIGNED
+  SUBTASK_ADDED
+  SUBTASK_TOGGLED
+  DEPENDENCY_ADDED
+  DEPENDENCY_REMOVED
+  COMMENTED
+  ATTACHMENT_ADDED
+  RECURRENCE_SPAWNED
+  OVERDUE_NOTIFIED
+}
+
+model Project {
+  id              String        @id @default(uuid()) @db.Uuid
+  code            String        @unique @db.VarChar(48)
+  nameLo          String        @map("name_lo") @db.VarChar(200)
+  nameEn          String        @map("name_en") @db.VarChar(200)
+  descriptionLo   String?       @map("description_lo") @db.VarChar(1000)
+  descriptionEn   String?       @map("description_en") @db.VarChar(1000)
+  departmentId    String        @map("department_id") @db.Uuid
+  ownerUserId     String        @map("owner_user_id") @db.Uuid
+  ownerEmployeeId String?       @map("owner_employee_id") @db.Uuid
+  status          ProjectStatus @default(ACTIVE)
+  startDate       DateTime      @map("start_date") @db.Date
+  targetDate      DateTime?     @map("target_date") @db.Date
+  isRestricted    Boolean       @default(false) @map("is_restricted")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt       DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  department    Department      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  ownerUser     User            @relation("ProjectOwnerUser", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  ownerEmployee Employee?       @relation("ProjectOwnerEmployee", fields: [ownerEmployeeId], references: [id], onDelete: SetNull)
+  members       ProjectMember[]
+  tasks         Task[]
+
+  @@index([departmentId, status])
+  @@index([ownerUserId, status])
+  @@index([isRestricted, deletedAt])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id            String            @id @default(uuid()) @db.Uuid
+  projectId     String            @map("project_id") @db.Uuid
+  employeeId    String            @map("employee_id") @db.Uuid
+  userId        String?           @map("user_id") @db.Uuid
+  role          ProjectMemberRole @default(MEMBER)
+  addedByUserId String            @map("added_by_user_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  user        User?    @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: SetNull)
+  addedByUser User     @relation("ProjectMemberAdder", fields: [addedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, employeeId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model TaskStatusConfig {
+  id        String             @id @default(uuid()) @db.Uuid
+  code      String             @unique @db.VarChar(48)
+  nameLo    String             @map("name_lo") @db.VarChar(120)
+  nameEn    String             @map("name_en") @db.VarChar(120)
+  category  TaskStatusCategory
+  colorHex  String             @default("#64748B") @map("color_hex") @db.VarChar(16)
+  sortOrder Int                @default(0) @map("sort_order")
+  isDefault Boolean            @default(false) @map("is_default")
+  isSystem  Boolean            @default(false) @map("is_system")
+  isActive  Boolean            @default(true) @map("is_active")
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tasks Task[]
+
+  @@index([isActive, sortOrder])
+  @@index([category, isActive])
+  @@map("task_statuses")
+}
+
+model Task {
+  id                      String             @id @default(uuid()) @db.Uuid
+  taskCode                String             @unique @map("task_code") @db.VarChar(48)
+  projectId               String?            @map("project_id") @db.Uuid
+  departmentId            String             @map("department_id") @db.Uuid
+  linkedDocumentId        String?            @map("linked_document_id") @db.Uuid
+  statusId                String             @map("status_id") @db.Uuid
+  titleLo                 String             @map("title_lo") @db.VarChar(255)
+  titleEn                 String             @map("title_en") @db.VarChar(255)
+  descriptionLo           String?            @map("description_lo") @db.VarChar(2000)
+  descriptionEn           String?            @map("description_en") @db.VarChar(2000)
+  priority                TaskPriority       @default(MEDIUM)
+  progressPct             Int                @default(0) @map("progress_pct")
+  startAtUtc              DateTime           @default(now()) @map("start_at_utc") @db.Timestamptz(6)
+  dueAtUtc                DateTime?          @map("due_at_utc") @db.Timestamptz(6)
+  completedAtUtc          DateTime?          @map("completed_at_utc") @db.Timestamptz(6)
+  createdByUserId         String             @map("created_by_user_id") @db.Uuid
+  createdByEmployeeId     String?            @map("created_by_employee_id") @db.Uuid
+  recurrenceRule          TaskRecurrenceRule @default(NONE) @map("recurrence_rule")
+  recurrenceInterval      Int                @default(1) @map("recurrence_interval")
+  recurrenceEndDate       DateTime?          @map("recurrence_end_date") @db.Date
+  parentRecurringTaskId   String?            @map("parent_recurring_task_id") @db.Uuid
+  nextRecurrenceAtUtc     DateTime?          @map("next_recurrence_at_utc") @db.Timestamptz(6)
+  lastOverdueNotifiedAtUtc DateTime?         @map("last_overdue_notified_at_utc") @db.Timestamptz(6)
+  sortOrder               Int                @default(0) @map("sort_order")
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt               DateTime?          @map("deleted_at") @db.Timestamptz(6)
+
+  project             Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  department          Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  linkedDocument      Document?        @relation("TaskLinkedDocument", fields: [linkedDocumentId], references: [id], onDelete: SetNull)
+  status              TaskStatusConfig @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  createdByUser       User             @relation("TaskCreatorUser", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdByEmployee   Employee?        @relation("TaskCreatorEmployee", fields: [createdByEmployeeId], references: [id], onDelete: SetNull)
+  parentRecurringTask Task?            @relation("TaskRecurrenceHierarchy", fields: [parentRecurringTaskId], references: [id], onDelete: SetNull)
+  childRecurrences    Task[]           @relation("TaskRecurrenceHierarchy")
+  assignees           TaskAssignee[]
+  subtasks            TaskSubtask[]
+  dependencies        TaskDependency[] @relation("TaskDependsOn")
+  dependents          TaskDependency[] @relation("TaskBlocks")
+  comments            TaskComment[]
+  attachments         TaskAttachment[]
+  activities          TaskActivity[]
+  meetingActionItem   MeetingActionItem?
+
+  @@index([departmentId, statusId, dueAtUtc])
+  @@index([deletedAt, departmentId, dueAtUtc])
+  @@index([projectId, statusId])
+  @@index([dueAtUtc, completedAtUtc])
+  @@index([recurrenceRule, nextRecurrenceAtUtc])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  id               String   @id @default(uuid()) @db.Uuid
+  taskId           String   @map("task_id") @db.Uuid
+  employeeId       String   @map("employee_id") @db.Uuid
+  userId           String?  @map("user_id") @db.Uuid
+  isLead           Boolean  @default(false) @map("is_lead")
+  assignedByUserId String   @map("assigned_by_user_id") @db.Uuid
+  assignedAtUtc    DateTime @default(now()) @map("assigned_at_utc") @db.Timestamptz(6)
+
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  user           User?    @relation("TaskAssigneeUser", fields: [userId], references: [id], onDelete: SetNull)
+  assignedByUser User     @relation("TaskAssignerUser", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([taskId, employeeId])
+  @@index([employeeId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+model TaskSubtask {
+  id                 String    @id @default(uuid()) @db.Uuid
+  taskId             String    @map("task_id") @db.Uuid
+  titleLo            String    @map("title_lo") @db.VarChar(255)
+  titleEn            String    @map("title_en") @db.VarChar(255)
+  isCompleted        Boolean   @default(false) @map("is_completed")
+  assigneeEmployeeId String?   @map("assignee_employee_id") @db.Uuid
+  completedByUserId  String?   @map("completed_by_user_id") @db.Uuid
+  completedAtUtc     DateTime? @map("completed_at_utc") @db.Timestamptz(6)
+  sortOrder          Int       @default(0) @map("sort_order")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  task             Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assigneeEmployee Employee? @relation("SubtaskAssigneeEmployee", fields: [assigneeEmployeeId], references: [id], onDelete: SetNull)
+  completedByUser  User?     @relation("SubtaskCompleterUser", fields: [completedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, sortOrder])
+  @@map("task_subtasks")
+}
+
+model TaskDependency {
+  id              String             @id @default(uuid()) @db.Uuid
+  taskId          String             @map("task_id") @db.Uuid
+  dependsOnTaskId String             @map("depends_on_task_id") @db.Uuid
+  dependencyType  TaskDependencyType @default(FINISH_TO_START) @map("dependency_type")
+  createdByUserId String             @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task          Task @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOnTask Task @relation("TaskBlocks", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+  createdByUser User @relation("TaskDependencyCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([taskId, dependsOnTaskId])
+  @@index([dependsOnTaskId])
+  @@map("task_dependencies")
+}
+
+model TaskComment {
+  id           String    @id @default(uuid()) @db.Uuid
+  taskId       String    @map("task_id") @db.Uuid
+  authorUserId String    @map("author_user_id") @db.Uuid
+  body         String    @db.VarChar(2000)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorUser User @relation("TaskCommentAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskAttachment {
+  id               String   @id @default(uuid()) @db.Uuid
+  taskId           String   @map("task_id") @db.Uuid
+  fileObjectId     String   @map("file_object_id") @db.Uuid
+  label            String   @db.VarChar(160)
+  uploadedByUserId String   @map("uploaded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task           Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  fileObject     FileObject @relation(fields: [fileObjectId], references: [id], onDelete: Restrict)
+  uploadedByUser User       @relation("TaskAttachmentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([taskId])
+  @@map("task_attachments")
+}
+
+model TaskActivity {
+  id            String             @id @default(uuid()) @db.Uuid
+  taskId        String             @map("task_id") @db.Uuid
+  actorUserId   String?            @map("actor_user_id") @db.Uuid
+  actionType    TaskActivityAction @map("action_type")
+  fieldName     String?            @map("field_name") @db.VarChar(64)
+  oldValue      String?            @map("old_value") @db.VarChar(255)
+  newValue      String?            @map("new_value") @db.VarChar(255)
+  summaryLo     String             @map("summary_lo") @db.VarChar(300)
+  summaryEn     String             @map("summary_en") @db.VarChar(300)
+  correlationId String?            @map("correlation_id") @db.VarChar(64)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task      Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorUser User? @relation("TaskActivityActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_activities")
+}
+
+// ============================================================================
+// Phase 14: M10 Meeting and Room Booking
+// ============================================================================
+
+enum MeetingBookingStatus {
+  PENDING_APPROVAL
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+enum MeetingMode {
+  IN_PERSON
+  HYBRID
+  VIRTUAL
+}
+
+enum MeetingRecurrenceRule {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum MeetingAttendeeRole {
+  ORGANIZER
+  REQUIRED
+  OPTIONAL
+}
+
+enum MeetingRsvpStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  TENTATIVE
+}
+
+enum MeetingMinutesStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model MeetingRoom {
+  id               String    @id @default(uuid()) @db.Uuid
+  roomCode         String    @unique @map("room_code") @db.VarChar(48)
+  nameLo           String    @map("name_lo") @db.VarChar(200)
+  nameEn           String    @map("name_en") @db.VarChar(200)
+  locationLo       String    @map("location_lo") @db.VarChar(200)
+  locationEn       String    @map("location_en") @db.VarChar(200)
+  floor            String?   @db.VarChar(64)
+  capacity         Int       @default(10)
+  equipmentJson    Json      @default("[]") @map("equipment_json")
+  descriptionLo    String?   @map("description_lo") @db.VarChar(1000)
+  descriptionEn    String?   @map("description_en") @db.VarChar(1000)
+  requiresApproval Boolean   @default(false) @map("requires_approval")
+  isActive         Boolean   @default(true) @map("is_active")
+  createdByUserId  String?   @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  createdByUser User?           @relation("RoomCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  series        MeetingSeries[]
+  bookings      RoomBooking[]
+
+  @@index([isActive, deletedAt])
+  @@map("meeting_rooms")
+}
+
+model MeetingSeries {
+  id                  String                @id @default(uuid()) @db.Uuid
+  seriesCode          String                @unique @map("series_code") @db.VarChar(48)
+  roomId              String                @map("room_id") @db.Uuid
+  departmentId        String                @map("department_id") @db.Uuid
+  organizerUserId     String                @map("organizer_user_id") @db.Uuid
+  organizerEmployeeId String?               @map("organizer_employee_id") @db.Uuid
+  titleLo             String                @map("title_lo") @db.VarChar(255)
+  titleEn             String                @map("title_en") @db.VarChar(255)
+  meetingMode         MeetingMode           @default(IN_PERSON) @map("meeting_mode")
+  videoLink           String?               @map("video_link") @db.VarChar(500)
+  recurrenceRule      MeetingRecurrenceRule @default(NONE) @map("recurrence_rule")
+  recurrenceInterval  Int                   @default(1) @map("recurrence_interval")
+  recurrenceEndDate   DateTime?             @map("recurrence_end_date") @db.Date
+  startTimeLocal      String                @map("start_time_local") @db.VarChar(5)
+  endTimeLocal        String                @map("end_time_local") @db.VarChar(5)
+  timezone            String                @default("Asia/Vientiane") @db.VarChar(48)
+  isCancelled         Boolean               @default(false) @map("is_cancelled")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  room              MeetingRoom  @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  department        Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  organizerUser     User         @relation("SeriesOrganizerUser", fields: [organizerUserId], references: [id], onDelete: Restrict)
+  organizerEmployee Employee?    @relation("SeriesOrganizerEmployee", fields: [organizerEmployeeId], references: [id], onDelete: SetNull)
+  occurrences       RoomBooking[]
+
+  @@index([roomId, isCancelled])
+  @@map("meeting_series")
+}
+
+model RoomBooking {
+  id                      String               @id @default(uuid()) @db.Uuid
+  bookingCode             String               @unique @map("booking_code") @db.VarChar(48)
+  roomId                  String               @map("room_id") @db.Uuid
+  seriesId                String?              @map("series_id") @db.Uuid
+  occurrenceIndex         Int                  @default(1) @map("occurrence_index")
+  occurrenceDateLocal     String               @map("occurrence_date_local") @db.VarChar(10)
+  isExceptionOverride     Boolean              @default(false) @map("is_exception_override")
+  rescheduledFromStartUtc DateTime?            @map("rescheduled_from_start_utc") @db.Timestamptz(6)
+  departmentId            String               @map("department_id") @db.Uuid
+  organizerUserId         String               @map("organizer_user_id") @db.Uuid
+  organizerEmployeeId     String?              @map("organizer_employee_id") @db.Uuid
+  titleLo                 String               @map("title_lo") @db.VarChar(255)
+  titleEn                 String               @map("title_en") @db.VarChar(255)
+  meetingMode             MeetingMode          @default(IN_PERSON) @map("meeting_mode")
+  videoLink               String?              @map("video_link") @db.VarChar(500)
+  startAtUtc              DateTime             @map("start_at_utc") @db.Timestamptz(6)
+  endAtUtc                DateTime             @map("end_at_utc") @db.Timestamptz(6)
+  expectedAttendees       Int                  @default(1) @map("expected_attendees")
+  status                  MeetingBookingStatus @default(CONFIRMED)
+  workflowInstanceId      String?              @map("workflow_instance_id") @db.Uuid
+  cancellationReason      String?              @map("cancellation_reason") @db.VarChar(500)
+  cancelledAtUtc          DateTime?            @map("cancelled_at_utc") @db.Timestamptz(6)
+  cancelledByUserId       String?              @map("cancelled_by_user_id") @db.Uuid
+  createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt               DateTime?            @map("deleted_at") @db.Timestamptz(6)
+
+  room              MeetingRoom    @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  series            MeetingSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  department        Department     @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  organizerUser     User           @relation("BookingOrganizerUser", fields: [organizerUserId], references: [id], onDelete: Restrict)
+  organizerEmployee Employee?      @relation("BookingOrganizerEmployee", fields: [organizerEmployeeId], references: [id], onDelete: SetNull)
+  cancelledByUser   User?          @relation("BookingCancellerUser", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  meeting           Meeting?
+
+  @@index([roomId, startAtUtc, endAtUtc, status])
+  @@index([departmentId, startAtUtc, status])
+  @@index([organizerUserId, startAtUtc])
+  @@index([seriesId, occurrenceIndex])
+  @@map("room_bookings")
+}
+
+model Meeting {
+  id                    String   @id @default(uuid()) @db.Uuid
+  bookingId             String   @unique @map("booking_id") @db.Uuid
+  chairpersonEmployeeId String?  @map("chairperson_employee_id") @db.Uuid
+  chairpersonUserId     String?  @map("chairperson_user_id") @db.Uuid
+  agendaMarkdown        String?  @map("agenda_markdown") @db.Text
+  agendaItemsJson       Json     @default("[]") @map("agenda_items_json")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking             RoomBooking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  chairpersonEmployee Employee?           @relation("MeetingChairpersonEmployee", fields: [chairpersonEmployeeId], references: [id], onDelete: SetNull)
+  chairpersonUser     User?               @relation("MeetingChairpersonUser", fields: [chairpersonUserId], references: [id], onDelete: SetNull)
+  attendees           MeetingAttendee[]
+  minutes             MeetingMinutes?
+  attachments         MeetingAttachment[]
+  actionItems         MeetingActionItem[]
+
+  @@map("meetings")
+}
+
+model MeetingAttendee {
+  id                    String              @id @default(uuid()) @db.Uuid
+  meetingId             String              @map("meeting_id") @db.Uuid
+  employeeId            String              @map("employee_id") @db.Uuid
+  userId                String?             @map("user_id") @db.Uuid
+  role                  MeetingAttendeeRole @default(REQUIRED)
+  rsvpStatus            MeetingRsvpStatus   @default(PENDING) @map("rsvp_status")
+  rsvpNote              String?             @map("rsvp_note") @db.VarChar(300)
+  rsvpRespondedAtUtc    DateTime?           @map("rsvp_responded_at_utc") @db.Timestamptz(6)
+  attended              Boolean?
+  attendanceMarkedAtUtc DateTime?           @map("attendance_marked_at_utc") @db.Timestamptz(6)
+  invitedAtUtc          DateTime            @default(now()) @map("invited_at_utc") @db.Timestamptz(6)
+
+  meeting  Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, employeeId])
+  @@index([userId, rsvpStatus])
+  @@index([employeeId])
+  @@map("meeting_attendees")
+}
+
+model MeetingMinutes {
+  id                String               @id @default(uuid()) @db.Uuid
+  meetingId         String               @unique @map("meeting_id") @db.Uuid
+  summaryLo         String?              @map("summary_lo") @db.Text
+  summaryEn         String?              @map("summary_en") @db.Text
+  decisionsJson     Json                 @default("[]") @map("decisions_json")
+  status            MeetingMinutesStatus @default(DRAFT)
+  publishedAtUtc    DateTime?            @map("published_at_utc") @db.Timestamptz(6)
+  publishedByUserId String?              @map("published_by_user_id") @db.Uuid
+  updatedByUserId   String?              @map("updated_by_user_id") @db.Uuid
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  meeting         Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  publishedByUser User?   @relation("MinutesPublisherUser", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+  updatedByUser   User?   @relation("MinutesUpdaterUser", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("meeting_minutes")
+}
+
+model MeetingAttachment {
+  id               String   @id @default(uuid()) @db.Uuid
+  meetingId        String   @map("meeting_id") @db.Uuid
+  fileObjectId     String   @map("file_object_id") @db.Uuid
+  label            String   @db.VarChar(160)
+  uploadedByUserId String   @map("uploaded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  meeting        Meeting    @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  fileObject     FileObject @relation(fields: [fileObjectId], references: [id], onDelete: Restrict)
+  uploadedByUser User       @relation("MeetingAttachmentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([meetingId])
+  @@map("meeting_attachments")
+}
+
+model MeetingActionItem {
+  id                 String       @id @default(uuid()) @db.Uuid
+  meetingId          String       @map("meeting_id") @db.Uuid
+  titleLo            String       @map("title_lo") @db.VarChar(255)
+  titleEn            String       @map("title_en") @db.VarChar(255)
+  descriptionLo      String?      @map("description_lo") @db.VarChar(2000)
+  descriptionEn      String?      @map("description_en") @db.VarChar(2000)
+  assigneeEmployeeId String?      @map("assignee_employee_id") @db.Uuid
+  dueDate            DateTime?    @map("due_date") @db.Date
+  priority           TaskPriority @default(MEDIUM)
+  linkedTaskId       String?      @unique @map("linked_task_id") @db.Uuid
+  linkedTaskCode     String?      @map("linked_task_code") @db.VarChar(48)
+  createdByUserId    String       @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  meeting          Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  assigneeEmployee Employee? @relation(fields: [assigneeEmployeeId], references: [id], onDelete: SetNull)
+  linkedTask       Task?     @relation(fields: [linkedTaskId], references: [id], onDelete: SetNull)
+  createdByUser    User      @relation("ActionItemCreatorUser", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([meetingId])
+  @@index([assigneeEmployeeId])
+  @@map("meeting_action_items")
+}
+
+
+// ============================================================================
+// Phase 16: M12 Employee Self-Service Portal
+// ============================================================================
+
+enum EssProfileChangeField {
+  PERSONAL_PHONE
+  WORK_PHONE
+  ADDRESS_LO
+  ADDRESS_EN
+  DATE_OF_BIRTH
+  NATIONAL_ID
+  EMERGENCY_CONTACT
+  HR_RECORD_CORRECTION
+}
+
+enum EssProfileChangeStatus {
+  PENDING
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model EssProfileChangeRequest {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  requestCode            String                 @unique @map("request_code") @db.VarChar(48)
+  employeeId             String                 @map("employee_id") @db.Uuid
+  requesterUserId        String                 @map("requester_user_id") @db.Uuid
+  departmentId           String                 @map("department_id") @db.Uuid
+  fieldType              EssProfileChangeField  @map("field_type")
+  currentValueMasked     String?                @map("current_value_masked") @db.VarChar(500)
+  proposedValueLo        String?                @map("proposed_value_lo") @db.VarChar(500)
+  proposedValueEn        String?                @map("proposed_value_en") @db.VarChar(500)
+  proposedValueSecretEnc String?                @map("proposed_value_secret_enc") @db.VarChar(512)
+  proposedContactJson    Json?                  @map("proposed_contact_json")
+  reason                 String                 @db.VarChar(500)
+  attachmentFileId       String?                @map("attachment_file_id") @db.Uuid
+  workflowInstanceId     String?                @map("workflow_instance_id") @db.Uuid
+  status                 EssProfileChangeStatus @default(PENDING)
+  reviewNote             String?                @map("review_note") @db.VarChar(500)
+  reviewedByUserId       String?                @map("reviewed_by_user_id") @db.Uuid
+  reviewedAtUtc          DateTime?              @map("reviewed_at_utc") @db.Timestamptz(6)
+  appliedAtUtc           DateTime?              @map("applied_at_utc") @db.Timestamptz(6)
+  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime?              @map("deleted_at") @db.Timestamptz(6)
+
+  employee       Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requesterUser  User        @relation("EssProfileChangeRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  department     Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  attachmentFile FileObject? @relation(fields: [attachmentFileId], references: [id], onDelete: SetNull)
+  reviewedByUser User?       @relation("EssProfileChangeReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, status])
+  @@index([departmentId, status])
+  @@index([requesterUserId, createdAt])
+  @@map("ess_profile_change_requests")
+}
+
+model UserPreference {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @map("user_id") @db.Uuid
+  preferredLocale    Locale   @default(lo) @map("preferred_locale")
+  preferredTheme     String   @default("light") @map("preferred_theme") @db.VarChar(16)
+  defaultEssTab      String?  @map("default_ess_tab") @db.VarChar(64)
+  emailNotifications Boolean  @default(true) @map("email_notifications")
+  inAppNotifications Boolean  @default(true) @map("in_app_notifications")
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+// ============================================================================
+// Phase 18: Reports and Analytics Center (M13)
+// ============================================================================
+
+enum ReportFormat {
+  XLSX
+  PDF
+}
+
+enum ReportJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ReportScheduleFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+model ReportTemplate {
+  id                         String    @id @default(uuid()) @db.Uuid
+  code                       String    @unique @db.VarChar(64)
+  moduleCode                 String    @map("module_code") @db.VarChar(16)
+  nameLo                     String    @map("name_lo") @db.VarChar(200)
+  nameEn                     String    @map("name_en") @db.VarChar(200)
+  descriptionLo              String    @map("description_lo") @db.VarChar(500)
+  descriptionEn              String    @map("description_en") @db.VarChar(500)
+  requiredPermission         String    @map("required_permission") @db.VarChar(96)
+  secondaryPermission        String?   @map("secondary_permission") @db.VarChar(96)
+  availableColumnsJson       Json      @map("available_columns_json")
+  defaultColumnsJson         Json      @map("default_columns_json")
+  defaultSortBy              String    @default("date") @map("default_sort_by") @db.VarChar(64)
+  defaultSortDir             String    @default("desc") @map("default_sort_dir") @db.VarChar(8)
+  defaultGroupBy             String?   @map("default_group_by") @db.VarChar(64)
+  isImplemented              Boolean   @default(true) @map("is_implemented")
+  pendingOpenQuestionsJson   Json?     @map("pending_open_questions_json")
+  sortOrder                  Int       @default(0) @map("sort_order")
+  runCount                   Int       @default(0) @map("run_count")
+  lastRunAtUtc               DateTime? @map("last_run_at_utc") @db.Timestamptz(6)
+  isActive                   Boolean   @default(true) @map("is_active")
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  schedules ReportSchedule[]
+  jobs      ReportExportJob[]
+
+  @@index([moduleCode, isActive])
+  @@index([runCount])
+  @@map("report_templates")
+}
+
+model ReportSchedule {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  scheduleCode         String                  @unique @map("schedule_code") @db.VarChar(48)
+  templateId           String                  @map("template_id") @db.Uuid
+  ownerUserId          String                  @map("owner_user_id") @db.Uuid
+  departmentScopeId    String?                 @map("department_scope_id") @db.Uuid
+  titleLo              String                  @map("title_lo") @db.VarChar(200)
+  titleEn              String                  @map("title_en") @db.VarChar(200)
+  frequency            ReportScheduleFrequency
+  dayOfWeek            Int?                    @map("day_of_week")
+  dayOfMonth           Int?                    @map("day_of_month")
+  timeLocal            String                  @default("08:00") @map("time_local") @db.VarChar(8)
+  format               ReportFormat            @default(XLSX)
+  locale               Locale                  @default(lo)
+  filtersJson          Json?                   @map("filters_json")
+  selectedColumnsJson  Json?                   @map("selected_columns_json")
+  groupBy              String?                 @map("group_by") @db.VarChar(64)
+  sortBy               String?                 @map("sort_by") @db.VarChar(64)
+  sortDir              String?                 @map("sort_dir") @db.VarChar(8)
+  recipientUserIdsJson Json                    @map("recipient_user_ids_json")
+  isActive             Boolean                 @default(true) @map("is_active")
+  lastRunAtUtc         DateTime?               @map("last_run_at_utc") @db.Timestamptz(6)
+  nextRunAtUtc         DateTime?               @map("next_run_at_utc") @db.Timestamptz(6)
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?               @map("deleted_at") @db.Timestamptz(6)
+
+  template        ReportTemplate    @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  ownerUser       User              @relation("ReportScheduleOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  departmentScope Department?       @relation(fields: [departmentScopeId], references: [id], onDelete: SetNull)
+  jobs            ReportExportJob[]
+
+  @@index([isActive, nextRunAtUtc])
+  @@index([ownerUserId, isActive])
+  @@map("report_schedules")
+}
+
+model ReportExportJob {
+  id                  String          @id @default(uuid()) @db.Uuid
+  jobCode             String          @unique @map("job_code") @db.VarChar(48)
+  templateId          String          @map("template_id") @db.Uuid
+  scheduleId          String?         @map("schedule_id") @db.Uuid
+  requestedByUserId   String          @map("requested_by_user_id") @db.Uuid
+  format              ReportFormat
+  locale              Locale          @default(lo)
+  isBackground        Boolean         @default(false) @map("is_background")
+  filtersJson         Json?           @map("filters_json")
+  selectedColumnsJson Json?           @map("selected_columns_json")
+  groupBy             String?         @map("group_by") @db.VarChar(64)
+  sortBy              String?         @map("sort_by") @db.VarChar(64)
+  sortDir             String?         @map("sort_dir") @db.VarChar(8)
+  status              ReportJobStatus @default(PENDING)
+  totalRows           Int             @default(0) @map("total_rows")
+  fileObjectId        String?         @map("file_object_id") @db.Uuid
+  exportLogId         String?         @map("export_log_id") @db.Uuid
+  errorMessage        String?         @map("error_message") @db.VarChar(1000)
+  startedAtUtc        DateTime?       @map("started_at_utc") @db.Timestamptz(6)
+  completedAtUtc      DateTime?       @map("completed_at_utc") @db.Timestamptz(6)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  template        ReportTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  schedule        ReportSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  requestedByUser User            @relation("ReportJobRequester", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  fileObject      FileObject?     @relation(fields: [fileObjectId], references: [id], onDelete: SetNull)
+  exportLog       ExportLog?      @relation(fields: [exportLogId], references: [id], onDelete: SetNull)
+
+  @@index([requestedByUserId, createdAt])
+  @@index([status, createdAt])
+  @@index([templateId, createdAt])
+  @@map("report_export_jobs")
+}
+
+// ============================================================================
+// Phase 19: Security, Quality, Backup Encryption & Performance Hardening (M14)
+// ============================================================================
+
+enum BackupTriggerType {
+  SCHEDULED
+  MANUAL
+  RESTORE_DRILL
+}
+
+enum BackupJobStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+  VERIFIED
+}
+
+model BackupPolicy {
+  id             String    @id @default(uuid()) @db.Uuid
+  policyCode     String    @unique @map("policy_code") @db.VarChar(32)
+  nameLo         String    @map("name_lo") @db.VarChar(200)
+  nameEn         String    @map("name_en") @db.VarChar(200)
+  cronExpression String    @default("0 2 * * *") @map("cron_expression") @db.VarChar(64)
+  retentionDays  Int       @default(30) @map("retention_days")
+  encryptionAlg  String    @default("AES-256-GCM") @map("encryption_alg") @db.VarChar(32)
+  isEnabled      Boolean   @default(true) @map("is_enabled")
+  targetDir      String    @default("./.local-storage/backups") @map("target_dir") @db.VarChar(255)
+  lastRunAtUtc   DateTime? @map("last_run_at_utc") @db.Timestamptz(6)
+  nextRunAtUtc   DateTime? @map("next_run_at_utc") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  jobs BackupJob[]
+
+  @@map("backup_policies")
+}
+
+model BackupJob {
+  id                   String            @id @default(uuid()) @db.Uuid
+  jobCode              String            @unique @map("job_code") @db.VarChar(48)
+  policyId             String            @map("policy_id") @db.Uuid
+  triggerType          BackupTriggerType @map("trigger_type")
+  status               BackupJobStatus   @default(RUNNING)
+  backupFileName       String?           @map("backup_file_name") @db.VarChar(255)
+  encryptedObjectPath  String?           @map("encrypted_object_path") @db.VarChar(512)
+  sizeBytes            Int?              @map("size_bytes")
+  checksumSha256       String?           @map("checksum_sha256") @db.VarChar(64)
+  encryptionAlg        String            @default("AES-256-GCM") @map("encryption_alg") @db.VarChar(32)
+  restoreVerified      Boolean           @default(false) @map("restore_verified")
+  restoreVerifiedAtUtc DateTime?         @map("restore_verified_at_utc") @db.Timestamptz(6)
+  restoreTargetDb      String?           @map("restore_target_db") @db.VarChar(64)
+  restoredTablesCount  Int?              @map("restored_tables_count")
+  errorMessage         String?           @map("error_message") @db.VarChar(1000)
+  triggeredByUserId    String?           @map("triggered_by_user_id") @db.Uuid
+  startedAtUtc         DateTime          @default(now()) @map("started_at_utc") @db.Timestamptz(6)
+  completedAtUtc       DateTime?         @map("completed_at_utc") @db.Timestamptz(6)
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  policy          BackupPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  triggeredByUser User?        @relation("BackupJobTriggerUser", fields: [triggeredByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([policyId, createdAt])
+  @@map("backup_jobs")
+}
+
+// ============================================================================
+// Phase 13: Vehicle Management (M09)
+// ============================================================================
+
+enum VehicleType {
+  SEDAN
+  SUV
+  PICKUP
+  VAN
+  MINIBUS
+  TRUCK
+}
+
+enum VehicleFuelType {
+  GASOLINE
+  DIESEL
+  HYBRID
+  ELECTRIC
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  IN_USE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum VehicleBookingStatus {
+  DRAFT
+  PENDING_APPROVAL
+  RETURNED
+  APPROVED
+  DISPATCHED
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum VehicleMaintenanceType {
+  ROUTINE_SERVICE
+  REPAIR
+  TIRE_BATTERY
+  INSPECTION
+  INSURANCE_RENEWAL
+  OTHER
+}
+
+enum VehicleMaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Vehicle {
+  id                     String          @id @default(uuid()) @db.Uuid
+  vehicleCode            String          @unique @map("vehicle_code") @db.VarChar(32)
+  plateNumber            String          @unique @map("plate_number") @db.VarChar(32)
+  make                   String          @db.VarChar(80)
+  model                  String          @db.VarChar(120)
+  year                   Int?
+  colorLo                String?         @map("color_lo") @db.VarChar(64)
+  colorEn                String?         @map("color_en") @db.VarChar(64)
+  vehicleType            VehicleType     @default(SUV) @map("vehicle_type")
+  fuelType               VehicleFuelType @default(DIESEL) @map("fuel_type")
+  capacitySeats          Int             @default(5) @map("capacity_seats")
+  departmentId           String?         @map("department_id") @db.Uuid
+  odometerKm             Int             @default(0) @map("odometer_km")
+  registrationExpiryDate DateTime?       @map("registration_expiry_date") @db.Date
+  insuranceExpiryDate    DateTime?       @map("insurance_expiry_date") @db.Date
+  inspectionExpiryDate   DateTime?       @map("inspection_expiry_date") @db.Date
+  nextMaintenanceDate    DateTime?       @map("next_maintenance_date") @db.Date
+  nextMaintenanceKm      Int?            @map("next_maintenance_km")
+  status                 VehicleStatus   @default(AVAILABLE)
+  gpsTrackingEnabled     Boolean         @default(false) @map("gps_tracking_enabled")
+  notes                  String?         @db.VarChar(500)
+  createdByUserId        String?         @map("created_by_user_id") @db.Uuid
+  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime?       @map("deleted_at") @db.Timestamptz(6)
+
+  department      Department?             @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdByUser   User?                   @relation("VehicleCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  requests        VehicleRequest[]
+  tripLogs        VehicleTripLog[]
+  fuelLogs        VehicleFuelLog[]
+  maintenanceLogs VehicleMaintenanceLog[]
+
+  @@index([status, deletedAt])
+  @@index([departmentId, status])
+  @@index([registrationExpiryDate])
+  @@index([insuranceExpiryDate])
+  @@map("vehicles")
+}
+
+model Driver {
+  id                String    @id @default(uuid()) @db.Uuid
+  driverCode        String    @unique @map("driver_code") @db.VarChar(32)
+  employeeId        String    @unique @map("employee_id") @db.Uuid
+  licenseNumber     String    @unique @map("license_number") @db.VarChar(64)
+  licenseCategory   String    @default("B") @map("license_category") @db.VarChar(24)
+  licenseExpiryDate DateTime  @map("license_expiry_date") @db.Date
+  isAvailable       Boolean   @default(true) @map("is_available")
+  notes             String?   @db.VarChar(500)
+  createdByUserId   String?   @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  employee      Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdByUser User?            @relation("DriverCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  requests      VehicleRequest[]
+  tripLogs      VehicleTripLog[]
+  fuelLogs      VehicleFuelLog[]
+
+  @@index([isAvailable, deletedAt])
+  @@index([licenseExpiryDate])
+  @@map("drivers")
+}
+
+model VehicleRequest {
+  id                  String               @id @default(uuid()) @db.Uuid
+  requestCode         String               @unique @map("request_code") @db.VarChar(48)
+  requesterUserId     String               @map("requester_user_id") @db.Uuid
+  requesterEmployeeId String?              @map("requester_employee_id") @db.Uuid
+  departmentId        String               @map("department_id") @db.Uuid
+  vehicleId           String?              @map("vehicle_id") @db.Uuid
+  driverId            String?              @map("driver_id") @db.Uuid
+  purposeLo           String               @map("purpose_lo") @db.VarChar(300)
+  purposeEn           String               @map("purpose_en") @db.VarChar(300)
+  destinationLo       String               @map("destination_lo") @db.VarChar(300)
+  destinationEn       String               @map("destination_en") @db.VarChar(300)
+  passengerCount      Int                  @default(1) @map("passenger_count")
+  requiresDriver      Boolean              @default(true) @map("requires_driver")
+  departureAtUtc      DateTime             @map("departure_at_utc") @db.Timestamptz(6)
+  returnAtUtc         DateTime             @map("return_at_utc") @db.Timestamptz(6)
+  departureDateLocal  String               @map("departure_date_local") @db.VarChar(10)
+  returnDateLocal     String               @map("return_date_local") @db.VarChar(10)
+  status              VehicleBookingStatus @default(DRAFT)
+  workflowInstanceId  String?              @map("workflow_instance_id") @db.Uuid
+  cancellationReason  String?              @map("cancellation_reason") @db.VarChar(500)
+  cancelledAtUtc      DateTime?            @map("cancelled_at_utc") @db.Timestamptz(6)
+  cancelledByUserId   String?              @map("cancelled_by_user_id") @db.Uuid
+  dispatchedAtUtc     DateTime?            @map("dispatched_at_utc") @db.Timestamptz(6)
+  dispatchedByUserId  String?              @map("dispatched_by_user_id") @db.Uuid
+  returnedAtUtc       DateTime?            @map("returned_at_utc") @db.Timestamptz(6)
+  returnedByUserId    String?              @map("returned_by_user_id") @db.Uuid
+  notes               String?              @db.VarChar(500)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime?            @map("deleted_at") @db.Timestamptz(6)
+
+  requesterUser     User             @relation("VehicleRequestRequesterUser", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  requesterEmployee Employee?        @relation(fields: [requesterEmployeeId], references: [id], onDelete: SetNull)
+  department        Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  vehicle           Vehicle?         @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driver            Driver?          @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  cancelledByUser   User?            @relation("VehicleRequestCancellerUser", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  dispatchedByUser  User?            @relation("VehicleRequestDispatcherUser", fields: [dispatchedByUserId], references: [id], onDelete: SetNull)
+  returnedByUser    User?            @relation("VehicleRequestReturnerUser", fields: [returnedByUserId], references: [id], onDelete: SetNull)
+  tripLog           VehicleTripLog?
+  fuelLogs          VehicleFuelLog[]
+
+  @@index([vehicleId, departureAtUtc, returnAtUtc, status])
+  @@index([driverId, departureAtUtc, returnAtUtc, status])
+  @@index([departmentId, departureAtUtc, status])
+  @@index([requesterUserId, departureAtUtc])
+  @@index([status, departureDateLocal])
+  @@map("vehicle_requests")
+}
+
+model VehicleTripLog {
+  id                   String    @id @default(uuid()) @db.Uuid
+  tripCode             String    @unique @map("trip_code") @db.VarChar(48)
+  vehicleRequestId     String    @unique @map("vehicle_request_id") @db.Uuid
+  vehicleId            String    @map("vehicle_id") @db.Uuid
+  driverId             String?   @map("driver_id") @db.Uuid
+  startOdometerKm      Int       @map("start_odometer_km")
+  endOdometerKm        Int?      @map("end_odometer_km")
+  distanceKm           Int       @default(0) @map("distance_km")
+  actualDepartureAtUtc DateTime  @map("actual_departure_at_utc") @db.Timestamptz(6)
+  actualReturnAtUtc    DateTime? @map("actual_return_at_utc") @db.Timestamptz(6)
+  conditionNotes       String?   @map("condition_notes") @db.VarChar(500)
+  loggedByUserId       String    @map("logged_by_user_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  vehicleRequest VehicleRequest  @relation(fields: [vehicleRequestId], references: [id], onDelete: Cascade)
+  vehicle        Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driver         Driver?         @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  loggedByUser   User            @relation("VehicleTripLogAuthor", fields: [loggedByUserId], references: [id], onDelete: Restrict)
+  fuelLogs       VehicleFuelLog[]
+
+  @@index([vehicleId, actualDepartureAtUtc])
+  @@index([driverId, actualDepartureAtUtc])
+  @@map("vehicle_trip_logs")
+}
+
+model VehicleFuelLog {
+  id               String          @id @default(uuid()) @db.Uuid
+  fuelCode         String          @unique @map("fuel_code") @db.VarChar(48)
+  vehicleId        String          @map("vehicle_id") @db.Uuid
+  vehicleRequestId String?         @map("vehicle_request_id") @db.Uuid
+  tripLogId        String?         @map("trip_log_id") @db.Uuid
+  driverId         String?         @map("driver_id") @db.Uuid
+  fueledAtUtc      DateTime        @default(now()) @map("fueled_at_utc") @db.Timestamptz(6)
+  fueledDateLocal  String          @map("fueled_date_local") @db.VarChar(10)
+  odometerKm       Int             @map("odometer_km")
+  liters           Decimal         @db.Decimal(10, 2)
+  unitPrice        Decimal         @map("unit_price") @db.Decimal(12, 2)
+  totalCost        Decimal         @map("total_cost") @db.Decimal(14, 2)
+  fuelType         VehicleFuelType @map("fuel_type")
+  stationName      String?         @map("station_name") @db.VarChar(160)
+  receiptFileId    String?         @map("receipt_file_id") @db.Uuid
+  loggedByUserId   String          @map("logged_by_user_id") @db.Uuid
+  notes            String?         @db.VarChar(500)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  vehicle        Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  vehicleRequest VehicleRequest? @relation(fields: [vehicleRequestId], references: [id], onDelete: SetNull)
+  tripLog        VehicleTripLog? @relation(fields: [tripLogId], references: [id], onDelete: SetNull)
+  driver         Driver?         @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  receiptFile    FileObject?     @relation("VehicleFuelReceiptFile", fields: [receiptFileId], references: [id], onDelete: SetNull)
+  loggedByUser   User            @relation("VehicleFuelLogAuthor", fields: [loggedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, fueledAtUtc])
+  @@index([fueledDateLocal])
+  @@map("vehicle_fuel_logs")
+}
+
+model VehicleMaintenanceLog {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  maintenanceCode      String                   @unique @map("maintenance_code") @db.VarChar(48)
+  vehicleId            String                   @map("vehicle_id") @db.Uuid
+  maintenanceType      VehicleMaintenanceType   @map("maintenance_type")
+  status               VehicleMaintenanceStatus @default(SCHEDULED)
+  scheduledDateLocal   String                   @map("scheduled_date_local") @db.VarChar(10)
+  completedDateLocal   String?                  @map("completed_date_local") @db.VarChar(10)
+  vendorName           String?                  @map("vendor_name") @db.VarChar(160)
+  descriptionLo        String                   @map("description_lo") @db.VarChar(500)
+  descriptionEn        String                   @map("description_en") @db.VarChar(500)
+  odometerKm           Int                      @default(0) @map("odometer_km")
+  nextServiceKm        Int?                     @map("next_service_km")
+  nextServiceDateLocal String?                  @map("next_service_date_local") @db.VarChar(10)
+  costAmount           Decimal                  @default(0) @map("cost_amount") @db.Decimal(14, 2)
+  receiptFileId        String?                  @map("receipt_file_id") @db.Uuid
+  createdByUserId      String                   @map("created_by_user_id") @db.Uuid
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  vehicle       Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  receiptFile   FileObject? @relation("VehicleMaintenanceReceiptFile", fields: [receiptFileId], references: [id], onDelete: SetNull)
+  createdByUser User        @relation("VehicleMaintenanceLogAuthor", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId, scheduledDateLocal])
+  @@index([status, scheduledDateLocal])
+  @@map("vehicle_maintenance_logs")
+}

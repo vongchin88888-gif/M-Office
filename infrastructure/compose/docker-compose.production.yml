@@ -1,0 +1,309 @@
+name: m-office-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '20m'
+    max-file: '10'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: moffice-prod-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      TZ: Asia/Vientiane
+    networks:
+      - internal_net
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: moffice-prod-redis
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      [
+        'sh',
+        '-c',
+        'exec redis-server --appendonly yes --requirepass "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"',
+      ]
+    networks:
+      - internal_net
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="${REDIS_PASSWORD}" redis-cli ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    container_name: moffice-prod-minio
+    restart: unless-stopped
+    logging: *default-logging
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+    networks:
+      - internal_net
+    volumes:
+      - minio_prod_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: moffice-prod-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - internal_net
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${S3_ACCESS_KEY} ${S3_SECRET_KEY} &&
+      mc mb --ignore-existing local/${S3_BUCKET:-moffice-prod-private} &&
+      mc anonymous set none local/${S3_BUCKET:-moffice-prod-private};
+      exit 0;
+      "
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: moffice-prod-api
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-production}
+      API_RUNTIME_ROLE: api
+      TZ: Asia/Vientiane
+      API_PORT: 4010
+      DEMO_MODE: 'false'
+      SEED_DEMO_DATA: 'false'
+      SWAGGER_ENABLED: 'false'
+      COOKIE_SECURE: 'true'
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public&connection_limit=30&pool_timeout=20
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-ap-southeast-1}
+      S3_BUCKET: ${S3_BUCKET:-moffice-prod-private}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_FORCE_PATH_STYLE: 'true'
+      LOCAL_STORAGE_ROOT: /data/local-storage
+      STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?Set STORAGE_SIGNING_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET}
+      DEVICE_CREDENTIAL_KEY: ${DEVICE_CREDENTIAL_KEY:?Set DEVICE_CREDENTIAL_KEY}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}
+      GATEWAY_INTERNAL_TOKEN: ${GATEWAY_INTERNAL_TOKEN:?Set GATEWAY_INTERNAL_TOKEN}
+      GATEWAY_URL: http://attendance-gateway:4020
+      REQUIRE_DEVICE_INGEST_TLS: 'true'
+      BACKUP_SCHEDULER_ENABLED: 'false'
+      METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:?Set METRICS_SCRAPE_TOKEN}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS}
+    networks:
+      - internal_net
+      - edge_net
+    volumes:
+      - backup_prod_data:/app/.local-storage/backups
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4010/api/v1/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    command: ['node', 'apps/api/dist/main.js']
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: moffice-prod-worker
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-production}
+      API_RUNTIME_ROLE: worker
+      TZ: Asia/Vientiane
+      DEMO_MODE: 'false'
+      SEED_DEMO_DATA: 'false'
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public&connection_limit=20&pool_timeout=20
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-ap-southeast-1}
+      S3_BUCKET: ${S3_BUCKET:-moffice-prod-private}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_FORCE_PATH_STYLE: 'true'
+      LOCAL_STORAGE_ROOT: /data/local-storage
+      STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      DEVICE_CREDENTIAL_KEY: ${DEVICE_CREDENTIAL_KEY}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY}
+      GATEWAY_INTERNAL_TOKEN: ${GATEWAY_INTERNAL_TOKEN}
+      GATEWAY_URL: http://attendance-gateway:4020
+      BACKUP_SCHEDULER_ENABLED: ${BACKUP_SCHEDULER_ENABLED:-true}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    networks:
+      - internal_net
+    volumes:
+      - backup_prod_data:/app/.local-storage/backups
+    command: ['node', 'apps/api/dist/worker.js']
+
+  attendance-gateway:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/gateway.Dockerfile
+    container_name: moffice-prod-gateway
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      TZ: Asia/Vientiane
+      GATEWAY_PORT: 4020
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      CORE_API_URL: http://api:4010/api/v1
+      GATEWAY_INTERNAL_TOKEN: ${GATEWAY_INTERNAL_TOKEN}
+      GATEWAY_QUEUE_DIR: /data/gateway-queue
+      GATEWAY_POLLING_ENABLED: ${GATEWAY_POLLING_ENABLED:-true}
+      GATEWAY_DEFAULT_POLL_INTERVAL_SEC: ${GATEWAY_DEFAULT_POLL_INTERVAL_SEC:-60}
+      ALLOW_REAL_DEVICE_ACCESS: ${ALLOW_REAL_DEVICE_ACCESS:-false}
+      GATEWAY_TLS_FORWARD_HEADER: 'true'
+    networks:
+      - internal_net
+      - lan_biometric_net
+    volumes:
+      - gateway_queue_prod_data:/data/gateway-queue
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4020/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/web.Dockerfile
+    container_name: moffice-prod-web
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      TZ: Asia/Vientiane
+      PORT: 3010
+      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-M-Office LHSE}
+      NEXT_PUBLIC_DEFAULT_LOCALE: lo
+      NEXT_PUBLIC_TIMEZONE: Asia/Vientiane
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
+    networks:
+      - edge_net
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3010/login || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: moffice-prod-nginx
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - edge_net
+    volumes:
+      - ../nginx/production.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERTS_HOST_DIR:-../certs}:/etc/nginx/certs:ro
+      - nginx_logs:/var/log/nginx
+    ports:
+      - '${NGINX_HTTP_PORT:-80}:80'
+      - '${NGINX_HTTPS_PORT:-443}:443'
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: moffice-prod-prometheus
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - internal_net
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_prod_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.retention.time=30d'
+
+networks:
+  edge_net:
+    driver: bridge
+  internal_net:
+    driver: bridge
+    internal: true
+  lan_biometric_net:
+    driver: bridge
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  minio_prod_data:
+  backup_prod_data:
+  gateway_queue_prod_data:
+  nginx_logs:
+  prometheus_prod_data:

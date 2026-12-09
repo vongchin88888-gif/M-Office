@@ -1,0 +1,80 @@
+{
+  "name": "m-office",
+  "version": "0.2.0",
+  "private": true,
+  "description": "M-Office Enterprise Digital Office System for Lao State Enterprise Holding (LHSE)",
+  "packageManager": "pnpm@10.12.1",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @moffice/api dev",
+    "dev:web": "pnpm --filter @moffice/web dev",
+    "dev:gateway": "pnpm --filter @moffice/attendance-gateway dev",
+    "dev": "pnpm --parallel --filter @moffice/api --filter @moffice/web --filter @moffice/attendance-gateway dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yml,yaml}\"",
+    "typecheck": "pnpm -r --filter \"./packages/*\" --filter \"./database\" build && pnpm -r typecheck",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e:playwright": "playwright test",
+    "security:scan": "node scripts/secret-scan.mjs",
+    "backup:run": "node scripts/backup-restore.mjs backup",
+    "backup:drill": "node scripts/backup-restore.mjs drill",
+    "db:explain": "node scripts/sql-explain-check.mjs",
+    "loadtest:50vu": "node scripts/load-test-50vu.mjs",
+    "ops:bootstrap": "tsx scripts/prod-bootstrap.mjs",
+    "ops:migrate": "node scripts/prod-migrate.mjs",
+    "ops:rollback": "node scripts/prod-rollback.mjs",
+    "ops:monitor": "node scripts/health-monitor.mjs",
+    "ops:import": "node scripts/prod-import.mjs",
+    "db:generate": "pnpm --filter @moffice/database generate",
+    "db:migrate:dev": "pnpm --filter @moffice/database migrate:dev",
+    "db:migrate:deploy": "pnpm --filter @moffice/database migrate:deploy",
+    "db:seed": "pnpm --filter @moffice/database seed",
+    "db:seed:demo": "pnpm --filter @moffice/database seed:demo"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@nestjs/common": "11.2.12",
+    "@nestjs/config": "4.0.2",
+    "@nestjs/core": "11.2.12",
+    "@nestjs/platform-express": "11.2.12",
+    "@nestjs/swagger": "11.4.8",
+    "@nestjs/testing": "11.2.12",
+    "@node-rs/argon2": "2.2.2",
+    "@playwright/test": "^1.65.2",
+    "@prisma/client": "6.19.3",
+    "@types/node": "22.15.29",
+    "cookie-parser": "1.4.7",
+    "dotenv": "16.5.0",
+    "eslint": "9.39.5",
+    "exceljs": "4.4.0",
+    "prettier": "3.10.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "tsx": "4.23.15",
+    "typescript": "5.8.3",
+    "typescript-eslint": "8.34.1",
+    "vitest": "3.2.7"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ],
+    "overrides": {
+      "lodash": ">=4.18.1",
+      "postcss": ">=8.5.23",
+      "cross-spawn": ">=7.1.0",
+      "picomatch": ">=4.0.4",
+      "glob@>=11.0.0 <11.1.0": ">=11.1.0"
+    }
+  }
+}

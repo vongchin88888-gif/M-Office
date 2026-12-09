@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --moffice-primary: #0057B8;
+  --moffice-sidebar: #10233F;
+  --moffice-accent: #0EA5E9;
+  --moffice-bg: #F1F5F9;
+}
+
+.dark {
+  --moffice-bg: #0B1324;
+}
+
+html,
+body {
+  background-color: var(--moffice-bg);
+  min-height: 100%;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  aside,
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body,
+  main {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}
