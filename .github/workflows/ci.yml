@@ -153,12 +153,22 @@ jobs:
 
       - name: Verify append-only immutability triggers in PostgreSQL
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 >/dev/null
-          if [ -d /usr/lib/postgresql/16/bin ]; then
-            export PATH="/usr/lib/postgresql/16/bin:$PATH"
-            echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-            echo "PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update -qq
+            if ! apt-cache show postgresql-client-16 >/dev/null 2>&1; then
+              sudo apt-get install -y -qq curl ca-certificates >/dev/null
+              sudo install -d /usr/share/postgresql-common/pgdg
+              sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+              . /etc/os-release
+              printf "Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: %s-pgdg\nComponents: main\nSigned-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc\n" "${VERSION_CODENAME}" | sudo tee /etc/apt/sources.list.d/pgdg.sources >/dev/null
+              sudo apt-get update -qq
+            fi
+            sudo apt-get install -y -qq postgresql-client-16 >/dev/null
           fi
+          test -x /usr/lib/postgresql/16/bin/pg_dump
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          echo "PG_BIN_DIR=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
           pg_dump --version
           pg_restore --version
           TRIGGER_COUNT=$(psql "postgresql://postgres:ci_postgres_password@127.0.0.1:5432/moffice_ci" -tAc "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'trg_%_immutable';")
